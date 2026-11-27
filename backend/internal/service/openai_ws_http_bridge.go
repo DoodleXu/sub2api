@@ -232,14 +232,62 @@ func buildOpenAIWSHTTPBridgeErrorEvent(statusCode int, message string) []byte {
 	if message == "" {
 		message = "upstream request failed"
 	}
+	return marshalOpenAIWSHTTPBridgeErrorEvent(statusCode, map[string]any{
+		"type":    "upstream_error",
+		"message": message,
+	})
+}
+
+// buildOpenAIWSHTTPBridgeUpstreamErrorEvent 构造 WS HTTP bridge 上游非 2xx 错误事件，
+// 与 HTTP 透传 handleErrorResponsePassthrough 保持同一口径：
+//  1. 优先应用管理员配置的错误透传规则（状态码、自定义文案、passthrough_body）；
+//  2. 400 确定性请求错误（含 invalid_encrypted_content）与上下文超限保留结构化
+//     type/code/param，客户端据此丢弃失效密文或触发压缩；
+//  3. 其余错误保持 upstream_error，但 message 同样做账号凭据与上游主机名脱敏。
+//
+// body 须已经过 agent identity 脱敏；upstreamMsg 须已经过 sanitizeUpstreamErrorMessage。
+func buildOpenAIWSHTTPBridgeUpstreamErrorEvent(c *gin.Context, account *Account, statusCode int, body []byte, upstreamMsg string) []byte {
+	rulePlatform := PlatformOpenAI
+	if account != nil && strings.TrimSpace(account.Platform) != "" {
+		rulePlatform = account.Platform
+	}
+	if c != nil {
+		if status, errType, errMsg, rule, matched := applyErrorPassthroughRuleWithRule(
+			c, rulePlatform, statusCode, body, statusCode, "upstream_error", "Upstream request failed",
+		); matched {
+			if rule != nil && rule.PassthroughBody {
+				errorPayload, _, _ := buildOpenAIPassthroughClientErrorPayload(account, body, errType, errMsg, "Upstream request failed")
+				return marshalOpenAIWSHTTPBridgeErrorEvent(status, errorPayload)
+			}
+			if rule == nil || rule.CustomMessage == nil {
+				errMsg = sanitizeOpenAIPassthroughClientErrorText(account, errMsg)
+			}
+			if strings.TrimSpace(errMsg) == "" {
+				errMsg = "Upstream request failed"
+			}
+			return marshalOpenAIWSHTTPBridgeErrorEvent(status, map[string]any{"type": errType, "message": errMsg})
+		}
+	}
+	// isOpenAIDeterministicClientError 只认 400，已覆盖 invalid_encrypted_content。
+	if isOpenAIDeterministicClientError(statusCode) {
+		errorPayload, _, _ := buildOpenAIPassthroughClientErrorPayload(
+			account, body, openAIUpstreamClientErrorFallbackType, upstreamMsg, openAIUpstreamClientErrorFallbackMessage,
+		)
+		return marshalOpenAIWSHTTPBridgeErrorEvent(statusCode, errorPayload)
+	}
+	if isOpenAIContextWindowError(upstreamMsg, body) && strings.TrimSpace(upstreamMsg) != "" {
+		errorPayload, _, _ := buildOpenAIPassthroughClientErrorPayload(account, body, "upstream_error", upstreamMsg, "Upstream request failed")
+		return marshalOpenAIWSHTTPBridgeErrorEvent(statusCode, errorPayload)
+	}
+	return buildOpenAIWSHTTPBridgeErrorEvent(statusCode, sanitizeOpenAIPassthroughClientErrorText(account, upstreamMsg))
+}
+
+func marshalOpenAIWSHTTPBridgeErrorEvent(statusCode int, errorPayload map[string]any) []byte {
 	event := map[string]any{
 		"type":            "error",
 		"sequence_number": 0,
 		"status":          statusCode,
-		"error": map[string]any{
-			"type":    "upstream_error",
-			"message": message,
-		},
+		"error":           errorPayload,
 	}
 	body, err := json.Marshal(event)
 	if err != nil {
@@ -521,7 +569,7 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 		if account.Platform != PlatformGrok && (shouldFailover || shouldCooldownOpenAITransientUpstreamError(resp.StatusCode, respBody)) {
 			s.handleOpenAIAccountUpstreamError(ctx, account, resp.StatusCode, resp.Header, respBody, imageBillingModel)
 		}
-		clientError := buildOpenAIWSHTTPBridgeErrorEvent(resp.StatusCode, upstreamMsg)
+		clientError := buildOpenAIWSHTTPBridgeUpstreamErrorEvent(c, account, resp.StatusCode, respBody, upstreamMsg)
 		if writeErr := writeClientMessage(clientError); writeErr == nil {
 			markOpenAIWSClientVisibleFailure(c, "error", clientError)
 		}
