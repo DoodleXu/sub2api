@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { AsyncImageTaskAPIError, create, get, isTerminalAsyncImageTaskError, taskAssets } from '../asyncImageTasks'
+import { AsyncImageTaskAPIError, create, get, isTerminalAsyncImageTaskError, listModels, taskAssets } from '../asyncImageTasks'
 
 describe('asyncImageTasksAPI', () => {
   afterEach(() => vi.unstubAllGlobals())
@@ -24,8 +24,8 @@ describe('asyncImageTasksAPI', () => {
     expect(JSON.parse(String(init.body))).toEqual(expect.objectContaining({ size: '1024x1024' }))
   })
 
-  it('maps console ratios to sizes supported by the upstream Images API', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+  it('maps console ratios to exact custom sizes for custom-size models and standard sizes otherwise', async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => new Response(JSON.stringify({
       id: 'imgtask_2', task_id: 'imgtask_2', status: 'processing',
     }), { status: 202, headers: { 'Content-Type': 'application/json' } }))
     vi.stubGlobal('fetch', fetchMock)
@@ -34,9 +34,50 @@ describe('asyncImageTasksAPI', () => {
       endpoint: 'https://api.example.com/v1', api_key: 'sk-test', model: 'gpt-image-2', prompt: 'poster',
       options: { size: '', ratio: '16:9', quality: '', background: '', outputFormat: 'png', count: 1 },
     })
+    await create({
+      endpoint: 'https://api.example.com/v1', api_key: 'sk-test', model: 'gpt-image-1.5', prompt: 'poster',
+      options: { size: '', ratio: '16:9', quality: '', background: '', outputFormat: 'png', count: 1 },
+    })
 
-    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit]
-    expect(JSON.parse(String(init.body))).toEqual(expect.objectContaining({ size: '1536x1024' }))
+    const bodies = fetchMock.mock.calls.map(([, init]) => JSON.parse(String((init as RequestInit).body)))
+    expect(bodies[0]).toEqual(expect.objectContaining({ size: '1536x864' }))
+    expect(bodies[1]).toEqual(expect.objectContaining({ size: '1536x1024' }))
+  })
+
+  it('sends complexity only for models that support it', async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => new Response(JSON.stringify({
+      id: 'imgtask_3', task_id: 'imgtask_3', status: 'processing',
+    }), { status: 202, headers: { 'Content-Type': 'application/json' } }))
+    vi.stubGlobal('fetch', fetchMock)
+    const options = { size: '', quality: 'xhigh', complexity: 'low', background: '', outputFormat: 'png', count: 1 }
+
+    await create({ endpoint: '/', api_key: 'sk-test', model: 'gpt-image-2.6-sunburst', prompt: 'poster', options })
+    await create({ endpoint: '/', api_key: 'sk-test', model: 'gpt-image-2.5-flare', prompt: 'poster', options })
+    await create({
+      endpoint: '/', api_key: 'sk-test', mode: 'edit', model: 'gpt-image-2.6-flare', prompt: 'edit', options,
+      reference_images: [{ data_url: 'data:image/png;base64,aW1hZ2U=', name: 'ref.png' }],
+    })
+
+    const generate26 = JSON.parse(String((fetchMock.mock.calls[0][1] as RequestInit).body))
+    const generate25 = JSON.parse(String((fetchMock.mock.calls[1][1] as RequestInit).body))
+    const edit26 = (fetchMock.mock.calls[2][1] as RequestInit).body as FormData
+    expect(generate26).toEqual(expect.objectContaining({ model: 'gpt-image-2.6-sunburst', quality: 'xhigh', complexity: 'low' }))
+    expect(generate25).toEqual(expect.objectContaining({ model: 'gpt-image-2.5-flare', quality: 'xhigh' }))
+    expect(generate25).not.toHaveProperty('complexity')
+    expect(edit26.get('complexity')).toBe('low')
+    expect(fetchMock.mock.calls[2][0]).toBe('/v1/images/edits/async')
+  })
+
+  it('lists model ids visible to the selected key', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      object: 'list', data: [{ id: 'gpt-image-2' }, { id: ' gpt-image-2.6-flare ' }, { id: '' }, {}],
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(listModels('/', 'sk-test')).resolves.toEqual(['gpt-image-2', 'gpt-image-2.6-flare'])
+    expect(fetchMock).toHaveBeenCalledWith('/v1/models', expect.objectContaining({
+      headers: { Authorization: 'Bearer sk-test' }, cache: 'no-store',
+    }))
   })
 
   it('uses relative /v1 paths for site-local image submission and polling', async () => {

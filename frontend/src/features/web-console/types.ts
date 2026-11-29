@@ -11,6 +11,7 @@ export interface WebConsoleImageReference {
 export interface WebConsoleImageOptions {
   size: string
   quality: string
+  complexity?: string
   background: string
   outputFormat: string
   count: number

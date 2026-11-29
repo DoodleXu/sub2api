@@ -26,7 +26,7 @@
           </button>
         </div>
         <div class="border-t border-gray-100 p-[14px] dark:border-dark-700">
-          <button type="button" class="btn btn-secondary h-[50px] w-full" @click="deleteCurrentSession" :disabled="!currentSession || deletingSession">
+          <button type="button" class="btn btn-secondary h-[50px] w-full" @click="deleteCurrentSession" :disabled="!currentSession">
             <Icon name="trash" size="sm" class="mr-2" />
             删除当前会话
           </button>
@@ -56,7 +56,7 @@
               class="btn btn-secondary shrink-0 px-3"
               title="删除当前会话"
               aria-label="删除当前会话"
-              :disabled="!currentSession || deletingSession"
+              :disabled="!currentSession"
               @click="deleteCurrentSession"
             >
               <Icon name="trash" size="sm" />
@@ -127,7 +127,7 @@
                 <Icon name="upload" size="sm" class="mr-2" />
                 添加参考图
               </button>
-              <input ref="referenceFileInput" class="sr-only" type="file" accept="image/*" multiple @change="handleReferenceFilesChange" />
+              <input ref="referenceFileInput" class="sr-only" type="file" :accept="SUPPORTED_REFERENCE_IMAGE_ACCEPT" multiple @change="handleReferenceFilesChange" />
               <button type="button" class="btn btn-secondary h-[42px]" @click="maskFileInput?.click()">
                 <Icon name="upload" size="sm" class="mr-2" />
                 上传蒙版
@@ -172,26 +172,30 @@
                 <p class="truncate text-xs text-gray-500 dark:text-gray-400">{{ maskImage.name || '未命名图片' }}</p>
               </div>
             </div>
-            <div class="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-7">
+            <div class="grid grid-cols-2 gap-3 md:grid-cols-4" :class="modelCapabilities.complexity ? 'xl:grid-cols-8' : 'xl:grid-cols-7'">
               <label class="block">
                 <span class="input-label">尺寸</span>
-                <Select v-model="imageSize" :options="imageSizeOptions" class="web-console-control" />
+                <Select v-model="imageSize" :options="imageSizeOptions" aria-label="尺寸" class="web-console-control" />
               </label>
-              <label class="block">
+              <label class="block" :title="imageSize ? '已指定尺寸，比例不再生效' : ''">
                 <span class="input-label">比例</span>
-                <Select v-model="imageRatio" :options="imageRatioOptions" class="web-console-control" />
+                <Select v-model="imageRatio" :options="imageRatioOptions" aria-label="比例" :disabled="Boolean(imageSize)" class="web-console-control" />
               </label>
               <label class="block">
                 <span class="input-label">质量</span>
-                <Select v-model="imageQuality" :options="imageQualityOptions" class="web-console-control" />
+                <Select v-model="imageQuality" :options="imageQualityOptions" aria-label="质量" class="web-console-control" />
+              </label>
+              <label v-if="modelCapabilities.complexity" class="block" title="规划构图投入的计算量，与渲染质量相互独立">
+                <span class="input-label">构图复杂度</span>
+                <Select v-model="imageComplexity" :options="imageComplexityOptions" aria-label="构图复杂度" class="web-console-control" />
               </label>
               <label class="block">
                 <span class="input-label">背景</span>
-                <Select v-model="imageBackground" :options="imageBackgroundOptions" class="web-console-control" />
+                <Select v-model="imageBackground" :options="imageBackgroundOptions" aria-label="背景" class="web-console-control" />
               </label>
               <label class="block">
                 <span class="input-label">格式</span>
-                <Select v-model="imageOutputFormat" :options="imageOutputFormatOptions" class="web-console-control" />
+                <Select v-model="imageOutputFormat" :options="imageOutputFormatOptions" aria-label="格式" class="web-console-control" />
               </label>
               <label class="block">
                 <span class="input-label">压缩</span>
@@ -252,7 +256,7 @@
                   :key="`${message.id}-${imageIndex}-${image.url}`"
                   class="w-full max-w-[20rem] overflow-hidden rounded-lg border border-gray-200 bg-gray-50 dark:border-dark-700 dark:bg-dark-800"
                 >
-                  <img v-if="image.url" :src="image.url" :alt="image.alt || message.content" class="aspect-square w-full object-cover" />
+                  <img v-if="image.url" :src="image.url" :alt="image.alt || message.content" class="aspect-square w-full object-contain" />
                   <div v-else class="flex aspect-square w-full items-center justify-center px-4 text-center text-xs text-gray-500 dark:text-gray-400">
                     {{ image.unavailable ? '本地图片缓存不可用' : '正在读取本地图片缓存...' }}
                   </div>
@@ -303,7 +307,7 @@
               v-model="prompt"
               class="input h-[50px] min-h-[50px] flex-1 resize-none overflow-y-auto"
               :placeholder="imageTaskMode === 'edit' ? '描述你想怎样编辑参考图...' : '描述你想生成的图片...'"
-              @keydown.enter.exact.prevent="submit"
+              @keydown.enter.exact="handlePromptEnter"
               @paste="handlePromptPaste"
             />
             <button type="submit" class="btn btn-primary h-[50px] self-center" :disabled="submitting || !canSubmit">
@@ -331,11 +335,27 @@ import type { ApiKey } from '@/types'
 import {
   createWebConsoleMessageId,
   createWebConsoleSession,
+  loadWebConsolePreferences,
   loadWebConsoleSessions,
+  saveWebConsolePreferences,
   saveWebConsoleSessions,
   titleFromPrompt,
+  webConsoleSessionsBeyondLimit,
 } from '@/features/web-console/storage'
 import { isWebConsoleOpenAICompatibleEndpoint, webConsoleErrorMessage } from '@/features/web-console/utils'
+import {
+  DEFAULT_WEB_CONSOLE_IMAGE_MODEL,
+  WEB_CONSOLE_IMAGE_RATIOS,
+  pickWebConsoleImageModel,
+  sanitizeWebConsoleImageOptionsForModel,
+  webConsoleImageBackgroundOptions,
+  webConsoleImageComplexityOptions,
+  webConsoleImageModelCapabilities,
+  webConsoleImageModelOptions,
+  webConsoleImageQualityOptions,
+  webConsoleImageSizeOptions,
+} from '@/features/web-console/imageModels'
+import { pngImageInfo } from '@/features/web-console/pngInfo'
 import type {
   WebConsoleImage,
   WebConsoleImageOptions,
@@ -358,13 +378,16 @@ const sessions = ref<WebConsoleSession[]>([])
 const currentSessionId = ref('')
 const apiKeys = ref<ApiKey[]>([])
 const apiKeysLoaded = ref(false)
+const preferences = loadWebConsolePreferences()
 const selectedKeyId = ref(0)
 const selectedEndpoint = ref('')
-const model = ref('gpt-image-2')
+const model = ref(preferences.model || DEFAULT_WEB_CONSOLE_IMAGE_MODEL)
+const listedModelIDs = ref<string[] | null>(null)
 const imageTaskMode = ref<WebConsoleImageTaskMode>('generate')
 const imageSize = ref('')
 const imageRatio = ref('')
 const imageQuality = ref('')
+const imageComplexity = ref('')
 const imageBackground = ref('')
 const imageOutputFormat = ref('png')
 const imageOutputCompression = ref(80)
@@ -373,19 +396,25 @@ const referenceImages = ref<WebConsoleImageReference[]>([])
 const maskImage = ref<WebConsoleImageReference | null>(null)
 const prompt = ref('')
 const submitting = ref(false)
-const deletingSession = ref(false)
 const errorMessage = ref('')
 const messagePanel = ref<HTMLElement | null>(null)
 const referenceFileInput = ref<HTMLInputElement | null>(null)
 const maskFileInput = ref<HTMLInputElement | null>(null)
-const deletingSessionIds = new Set<string>()
+// 已删除/淘汰的会话 ID 在组件生命周期内一直保留：在途轮询醒来后据此放弃写回，避免把已删除会话重新插回列表。
+const discardedSessionIds = new Set<string>()
 const pollingImageTaskIds = new Set<string>()
 const imageTaskPollingController = new AbortController()
+let modelListController: AbortController | null = null
 const restoringImageSessionIds = new Set<string>()
 const pendingImageEditPayloads = new Map<string, {
   referenceImages: WebConsoleImageReference[]
   maskImage: WebConsoleImageReference | null
 }>()
+const IMAGE_REFERENCE_MAX_COUNT = 8
+// OpenAI Images 编辑仅接受 PNG / JPEG / WebP；HEIC、AVIF、TIFF 等会在上游被拒绝且仍可能占用提交额度。
+const SUPPORTED_REFERENCE_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp']
+const SUPPORTED_REFERENCE_IMAGE_ACCEPT = SUPPORTED_REFERENCE_IMAGE_TYPES.join(',')
+const IMAGE_TASK_MAX_POLL_ATTEMPTS = 900
 const IMAGE_REFERENCE_MAX_BYTES = 8 * 1024 * 1024
 const IMAGE_REFERENCE_TOTAL_MAX_BYTES = 32 * 1024 * 1024
 const IMAGE_CACHE_NAME = 'sub2api-web-console-images-v1'
@@ -492,52 +521,65 @@ const canSubmit = computed(() => {
   if (imageTaskMode.value === 'edit' && referenceImages.value.length === 0) return false
   return true
 })
-const modelOptions: SelectOption[] = [
-  { value: 'gpt-image-2', label: 'gpt-image-2' },
-  { value: 'gpt-image-1', label: 'gpt-image-1' },
-]
-const imageSizeOptions: SelectOption[] = [
-  { value: '', label: '默认' },
-  { value: '1024x1024', label: '1024 x 1024' },
-  { value: '1536x1024', label: '1536 x 1024' },
-  { value: '1024x1536', label: '1024 x 1536' },
-  { value: '2048x2048', label: '2048 x 2048' },
-  { value: '2048x1152', label: '2048 x 1152' },
-  { value: '3840x2160', label: '3840 x 2160' },
-  { value: '2160x3840', label: '2160 x 3840' },
-]
+const modelOptions = computed(() => webConsoleImageModelOptions(listedModelIDs.value))
+const modelCapabilities = computed(() => webConsoleImageModelCapabilities(model.value))
+const imageSizeOptions = computed<SelectOption[]>(() => webConsoleImageSizeOptions(model.value))
 const imageRatioOptions: SelectOption[] = [
   { value: '', label: '默认' },
-  { value: '1:1', label: '1:1' },
-  { value: '4:5', label: '4:5' },
-  { value: '5:4', label: '5:4' },
-  { value: '3:4', label: '3:4' },
-  { value: '4:3', label: '4:3' },
-  { value: '2:3', label: '2:3' },
-  { value: '3:2', label: '3:2' },
-  { value: '9:16', label: '9:16' },
-  { value: '16:9', label: '16:9' },
-  { value: '9:21', label: '9:21' },
-  { value: '21:9', label: '21:9' },
+  ...WEB_CONSOLE_IMAGE_RATIOS.map((ratio) => ({ value: ratio, label: ratio })),
 ]
-const imageQualityOptions: SelectOption[] = [
-  { value: '', label: '默认' },
-  { value: 'low', label: '低' },
-  { value: 'medium', label: '中' },
-  { value: 'high', label: '高' },
-]
-const imageBackgroundOptions: SelectOption[] = [
-  { value: '', label: '默认' },
-  { value: 'auto', label: '自动' },
-  { value: 'opaque', label: '不透明' },
-]
-const imageOutputFormatOptions: SelectOption[] = [
+const imageQualityOptions = computed<SelectOption[]>(() => webConsoleImageQualityOptions(model.value))
+const imageComplexityOptions: SelectOption[] = webConsoleImageComplexityOptions()
+const imageBackgroundOptions = computed<SelectOption[]>(() => webConsoleImageBackgroundOptions(model.value))
+const imageOutputFormatOptions = computed<SelectOption[]>(() => [
   { value: 'png', label: 'PNG' },
-  { value: 'jpeg', label: 'JPEG' },
+  // 透明背景只能输出 PNG / WebP。
+  ...(imageBackground.value === 'transparent' ? [] : [{ value: 'jpeg', label: 'JPEG' }]),
   { value: 'webp', label: 'WebP' },
-]
+])
+
+let storageWarningShown = false
+
+function isSessionDiscarded(session: WebConsoleSession): boolean {
+  return discardedSessionIds.has(session.id)
+}
+
 function persistSessions(): void {
-  saveWebConsoleSessions(sessions.value)
+  const evicted = webConsoleSessionsBeyondLimit(sessions.value)
+  if (evicted.length > 0) {
+    const evictedIDs = new Set(evicted.map((session) => session.id))
+    evicted.forEach(discardSessionResources)
+    sessions.value = sessions.value.filter((session) => !evictedIDs.has(session.id))
+  }
+  if (!saveWebConsoleSessions(sessions.value) && !storageWarningShown) {
+    storageWarningShown = true
+    errorMessage.value = '浏览器本地存储空间不足，会话记录可能无法保存，请删除部分旧会话。'
+  }
+}
+
+function sessionCacheKeys(session: WebConsoleSession): string[] {
+  const keys = new Set<string>()
+  for (const message of session.messages) {
+    for (const image of message.images || []) {
+      if (image.cacheKey) keys.add(image.cacheKey)
+    }
+    for (const reference of message.imageRequest?.referenceImages || []) {
+      if (reference.cacheKey) keys.add(reference.cacheKey)
+    }
+    if (message.imageRequest?.maskImage?.cacheKey) keys.add(message.imageRequest.maskImage.cacheKey)
+  }
+  return Array.from(keys)
+}
+
+// 删除或淘汰会话时同步释放内存中的 blob URL 与 Cache Storage 中的图片，避免浏览器缓存无限增长。
+function discardSessionResources(session: WebConsoleSession): void {
+  discardedSessionIds.add(session.id)
+  for (const message of session.messages) {
+    pendingImageEditPayloads.delete(message.id)
+    for (const image of message.images || []) revokeRuntimeImageObjectURL(image.url)
+  }
+  const keys = sessionCacheKeys(session)
+  if (keys.length > 0) void deleteCachedImages(keys)
 }
 
 function ensureSession(): WebConsoleSession {
@@ -556,17 +598,13 @@ function startSession(): void {
   persistSessions()
 }
 
+// 图片恢复与任务续查统一由 currentSessionId 的 watcher 负责，避免点击切换时重复触发。
 function selectSession(sessionId: string): void {
   currentSessionId.value = sessionId
-  const session = sessions.value.find((item) => item.id === sessionId)
-  if (session) {
-    void restoreCachedImagesForSession(session)
-    resumeImageTasksForSession(session)
-  }
 }
 
 function touchSession(session: WebConsoleSession, titlePrompt?: string): void {
-  if (deletingSessionIds.has(session.id)) return
+  if (isSessionDiscarded(session)) return
   session.updated_at = new Date().toISOString()
   if (titlePrompt && session.messages.length <= 1) {
     session.title = titleFromPrompt(titlePrompt, '创建新会话')
@@ -578,16 +616,11 @@ function touchSession(session: WebConsoleSession, titlePrompt?: string): void {
   persistSessions()
 }
 
-async function deleteCurrentSession(): Promise<void> {
+function deleteCurrentSession(): void {
   const session = currentSession.value
-  if (!session || deletingSession.value) return
-  deletingSession.value = true
+  if (!session) return
   errorMessage.value = ''
-  deletingSessionIds.add(session.id)
-  deletingSession.value = false
-  for (const message of session.messages) {
-    pendingImageEditPayloads.delete(message.id)
-  }
+  discardSessionResources(session)
   sessions.value = sessions.value.filter((item) => item.id !== session.id)
   const nextSession = sessions.value[0]
   if (nextSession) {
@@ -598,15 +631,21 @@ async function deleteCurrentSession(): Promise<void> {
     currentSessionId.value = replacement.id
   }
   persistSessions()
-  deletingSessionIds.delete(session.id)
+}
+
+function clampInteger(value: unknown, min: number, max: number, fallback: number): number {
+  const parsed = typeof value === 'number' ? value : Number(String(value ?? '').trim() || Number.NaN)
+  if (!Number.isFinite(parsed)) return fallback
+  return Math.min(Math.max(Math.trunc(parsed), min), max)
 }
 
 function clampImageCount(): void {
-  imageCount.value = Math.min(Math.max(Math.trunc(Number(imageCount.value) || 1), 1), 4)
+  imageCount.value = clampInteger(imageCount.value, 1, 4, 1)
 }
 
+// 0 是合法的压缩率，不能用 `|| 默认值` 把它吞掉。
 function clampImageOutputCompression(): void {
-  imageOutputCompression.value = Math.min(Math.max(Math.trunc(Number(imageOutputCompression.value) || 80), 0), 100)
+  imageOutputCompression.value = clampInteger(imageOutputCompression.value, 0, 100, 80)
 }
 
 function setImageTaskMode(mode: WebConsoleImageTaskMode): void {
@@ -623,6 +662,7 @@ function currentImageOptions(): WebConsoleImageOptions {
   return {
     size: imageSize.value,
     quality: imageQuality.value,
+    ...(modelCapabilities.value.complexity && imageComplexity.value ? { complexity: imageComplexity.value } : {}),
     background: imageBackground.value,
     outputFormat: imageOutputFormat.value,
     count: imageCount.value,
@@ -642,20 +682,26 @@ function createImageRequest(input: string): WebConsoleImageRequest {
   }
 }
 
-function dataURLToBlob(dataURL: string): { blob: Blob; mimeType: string } | null {
+function dataURLBytes(dataURL: string, maxBytes?: number): { bytes: Uint8Array; mimeType: string } | null {
   const match = dataURL.match(/^data:([^;,]+);base64,(.*)$/)
   if (!match) return null
   try {
-    const mimeType = match[1]
-    const binary = atob(match[2])
+    // maxBytes 只解码头部（按 4 字符 base64 分组对齐），用于读取 PNG 头而不必解码整张图。
+    const encoded = maxBytes ? match[2].slice(0, Math.ceil(maxBytes / 3) * 4) : match[2]
+    const binary = atob(encoded)
     const bytes = new Uint8Array(binary.length)
     for (let index = 0; index < binary.length; index++) {
       bytes[index] = binary.charCodeAt(index)
     }
-    return { blob: new Blob([bytes], { type: mimeType }), mimeType }
+    return { bytes, mimeType: match[1] }
   } catch {
     return null
   }
+}
+
+function dataURLToBlob(dataURL: string): { blob: Blob; mimeType: string } | null {
+  const parsed = dataURLBytes(dataURL)
+  return parsed ? { blob: new Blob([parsed.bytes], { type: parsed.mimeType }), mimeType: parsed.mimeType } : null
 }
 
 function imageEditReferenceCacheKey(sessionId: string, messageId: string, kind: 'reference' | 'mask', index: number, name?: string): string {
@@ -753,6 +799,12 @@ function isImageFile(file: File): boolean {
   return /\.(avif|bmp|gif|heic|heif|jpe?g|png|tiff?|webp)$/i.test(file.name)
 }
 
+function isSupportedReferenceImageFile(file: File): boolean {
+  if (file.type) return SUPPORTED_REFERENCE_IMAGE_TYPES.includes(file.type.toLowerCase())
+  return /\.(jpe?g|png|webp)$/i.test(file.name)
+}
+
+
 function imageDataURLByteSize(dataURL: string): number {
   const raw = dataURL.includes(',') ? dataURL.slice(dataURL.indexOf(',') + 1) : dataURL
   const compact = raw.trim()
@@ -843,6 +895,12 @@ async function writeCachedImage(cacheKey: string, blob: Blob, mimeType: string):
   } catch {
     // Cache writes are a bandwidth optimization; a quota/privacy failure must not hide the image.
   }
+}
+
+async function deleteCachedImages(cacheKeys: string[]): Promise<void> {
+  const cache = await openImageCache()
+  if (!cache || typeof cache.delete !== 'function') return
+  await Promise.all(cacheKeys.map((cacheKey) => cache.delete(cacheKey).catch(() => false)))
 }
 
 function imageFromBlob(blob: Blob, image: Omit<WebConsoleImage, 'url'>): WebConsoleImage {
@@ -960,6 +1018,10 @@ function addReferenceImage(reference: WebConsoleImageReference, byteSize = image
   if (!reference.data_url) return false
   const exists = referenceImages.value.some((item) => item.data_url === reference.data_url)
   if (exists) return true
+  if (referenceImages.value.length >= IMAGE_REFERENCE_MAX_COUNT) {
+    errorMessage.value = `最多添加 ${IMAGE_REFERENCE_MAX_COUNT} 张参考图。`
+    return false
+  }
   if (!validateImageReferenceSize(byteSize)) return false
   imageTaskMode.value = 'edit'
   referenceImages.value.push(reference)
@@ -970,12 +1032,16 @@ async function addReferenceFiles(files: File[]): Promise<void> {
   const imageFiles = files.filter(isImageFile)
   if (imageFiles.length === 0) return
   errorMessage.value = ''
-  for (const file of imageFiles.slice(0, 8 - referenceImages.value.length)) {
+  const supportedFiles = imageFiles.filter(isSupportedReferenceImageFile)
+  for (const file of supportedFiles) {
     if (!validateImageReferenceSize(file.size)) return
-    addReferenceImage({
+    if (!addReferenceImage({
       data_url: await fileToDataURL(file),
       name: file.name,
-    }, file.size)
+    }, file.size)) return
+  }
+  if (supportedFiles.length < imageFiles.length) {
+    errorMessage.value = '参考图仅支持 PNG、JPEG、WebP 格式，已跳过不支持的文件。'
   }
 }
 
@@ -1002,12 +1068,38 @@ async function handleMaskFileChange(event: Event): Promise<void> {
     errorMessage.value = '参考图总大小最大 32MiB。'
     return
   }
+  const dataURL = await fileToDataURL(file)
+  const info = pngPrefixInfo(dataURL)
+  if (!info) {
+    errorMessage.value = '蒙版不是有效的 PNG 图片。'
+    return
+  }
+  if (!info.hasAlpha) {
+    errorMessage.value = '蒙版必须带透明通道（alpha），透明区域即需要重绘的位置。'
+    return
+  }
   errorMessage.value = ''
   imageTaskMode.value = 'edit'
   maskImage.value = {
-    data_url: await fileToDataURL(file),
+    data_url: dataURL,
     name: file.name,
   }
+}
+
+const PNG_HEADER_SCAN_BYTES = 256 * 1024
+
+function pngPrefixInfo(dataURL: string) {
+  return pngImageInfo(dataURLBytes(dataURL, PNG_HEADER_SCAN_BYTES)?.bytes || new Uint8Array())
+}
+
+// 上游要求蒙版与第一张参考图尺寸一致；这里只在两者都能解析出 PNG 尺寸时做前置校验，避免白白提交失败任务。
+function maskDimensionMismatchMessage(): string {
+  if (!maskImage.value || referenceImages.value.length === 0) return ''
+  const mask = pngPrefixInfo(maskImage.value.data_url)
+  const reference = pngPrefixInfo(referenceImages.value[0].data_url)
+  if (!mask || !reference) return ''
+  if (mask.width === reference.width && mask.height === reference.height) return ''
+  return `蒙版尺寸（${mask.width}x${mask.height}）必须与第一张参考图（${reference.width}x${reference.height}）一致。`
 }
 
 function removeReferenceImage(index: number): void {
@@ -1029,6 +1121,13 @@ async function handlePromptPaste(event: ClipboardEvent): Promise<void> {
   if (files.length === 0) return
   event.preventDefault()
   await addReferenceFiles(files)
+}
+
+// 中文/日文输入法用回车确认候选词时也会触发 keydown(Enter)，此时不能提交，否则会把半截提示词发出去并扣费。
+function handlePromptEnter(event: KeyboardEvent): void {
+  if (event.isComposing || event.keyCode === 229) return
+  event.preventDefault()
+  void submit()
 }
 
 function formatSessionTime(value: string): string {
@@ -1162,13 +1261,13 @@ async function pollImageTask(session: WebConsoleSession, message: WebConsoleMess
   pollingImageTaskIds.add(taskID)
   try {
     const taskKey = await resolveOriginalImageTaskKey(message)
-    if (signal.aborted || deletingSessionIds.has(session.id)) return
+    if (signal.aborted || isSessionDiscarded(session)) return
     if (!taskKey) {
       keepImageTaskForKeyRecovery(session, message)
       return
     }
-    for (let attempt = 0; attempt < 900; attempt++) {
-      if (signal.aborted || deletingSessionIds.has(session.id)) return
+    for (let attempt = 0; attempt < IMAGE_TASK_MAX_POLL_ATTEMPTS; attempt++) {
+      if (signal.aborted || isSessionDiscarded(session)) return
       let task
       try {
         task = await asyncImageTasksAPI.get(
@@ -1178,7 +1277,7 @@ async function pollImageTask(session: WebConsoleSession, message: WebConsoleMess
           signal,
         )
       } catch (error) {
-        if (signal.aborted || deletingSessionIds.has(session.id)) return
+        if (signal.aborted || isSessionDiscarded(session)) return
         if (isTerminalAsyncImageTaskError(error)) {
           stopTerminalImageTask(session, message, error)
           return
@@ -1186,8 +1285,9 @@ async function pollImageTask(session: WebConsoleSession, message: WebConsoleMess
         if (!await waitForNextImageTaskPoll()) return
         continue
       }
-      if (signal.aborted || deletingSessionIds.has(session.id)) return
+      if (signal.aborted || isSessionDiscarded(session)) return
       if (!task) return
+      const previousStatus = message.status
       message.status = task.status
       if (task.status === 'completed') {
         const images = await materializeTaskImages(asyncImageTasksAPI.taskAssets(task), message.imageRequest?.prompt)
@@ -1203,8 +1303,12 @@ async function pollImageTask(session: WebConsoleSession, message: WebConsoleMess
         await scrollToBottom()
         return
       }
-      touchSession(session)
+      // 处理中只在状态变化时落盘：每 2 秒整表写 localStorage 并把会话顶到列表最前，既浪费又会打乱用户正在看的会话顺序。
+      if (previousStatus !== task.status) touchSession(session)
       if (!await waitForNextImageTaskPoll()) return
+    }
+    if (!signal.aborted && !isSessionDiscarded(session)) {
+      message.content = '生图任务耗时较长，已暂停自动查询；刷新页面后会继续查询结果。'
     }
   } finally {
     pollingImageTaskIds.delete(taskID)
@@ -1244,25 +1348,49 @@ function clearSubmitState(): void {
 function imageLabel(message: WebConsoleMessage, index: number): string {
   const request = message.imageRequest
   if (!request) return `图片 ${index + 1}`
-  const size = request.options.size || '默认尺寸'
+  const size = request.options.size || request.options.ratio || '默认尺寸'
   const quality = request.options.quality || '默认质量'
   return `${size} / ${quality}`
 }
 
-function imageFileExtension(image: WebConsoleImage, request?: WebConsoleImageRequest): string {
-  const dataMatch = image.url.match(/^data:image\/([^;,]+)/)
-  if (dataMatch?.[1]) return dataMatch[1] === 'jpeg' ? 'jpg' : dataMatch[1]
-  const urlMatch = image.url.match(/\.([a-z0-9]+)(?:[?#]|$)/i)
-  if (urlMatch?.[1]) return urlMatch[1].toLowerCase()
+const MIME_EXTENSIONS: Record<string, string> = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+  'image/svg+xml': 'svg',
+}
+
+function extensionFromMimeType(mimeType?: string): string {
+  return MIME_EXTENSIONS[(mimeType || '').split(';')[0].trim().toLowerCase()] || ''
+}
+
+// 上游可能在请求 JPEG/SVG 时仍返回 PNG，文件扩展名优先以实际字节的 MIME 为准，其次才是请求参数。
+function imageFileExtension(image: WebConsoleImage, request?: WebConsoleImageRequest, actualMimeType?: string): string {
+  const fromActual = extensionFromMimeType(actualMimeType) || extensionFromMimeType(image.mimeType)
+  if (fromActual) return fromActual
+  const dataMatch = image.url.match(/^data:(image\/[^;,]+)/)
+  if (dataMatch?.[1]) return extensionFromMimeType(dataMatch[1]) || dataMatch[1].slice('image/'.length)
+  if (/^https?:\/\//i.test(image.url)) {
+    try {
+      // 只看路径部分：预签名 URL 的查询串里也可能带点号。
+      const pathExtension = new URL(image.url).pathname.match(/\.([a-z0-9]+)$/i)?.[1]
+      if (pathExtension) return pathExtension.toLowerCase()
+    } catch {
+      // 非法 URL 时继续使用请求参数推断。
+    }
+  }
   const format = request?.options.outputFormat || 'png'
   return format === 'jpeg' ? 'jpg' : format
 }
 
-function downloadFile(url: string, filename: string): void {
+function downloadFile(url: string, filename: string, openInNewTab = false): void {
   const link = document.createElement('a')
   link.href = url
   link.download = filename
   link.rel = 'noopener noreferrer'
+  // 跨域直链会忽略 download 属性；必须在新标签打开，否则会把当前页导航走并中断所有轮询。
+  if (openInNewTab) link.target = '_blank'
   document.body.appendChild(link)
   link.click()
   link.remove()
@@ -1273,10 +1401,9 @@ async function downloadImage(image: WebConsoleImage, message: WebConsoleMessage,
     errorMessage.value = '本地图片缓存不可用，无法下载。'
     return
   }
-  const extension = imageFileExtension(image, message.imageRequest)
-  const filename = `sub2api-image-${new Date().toISOString().replace(/[:.]/g, '-')}-${index + 1}.${extension}`
+  const filenameFor = (extension: string) => `sub2api-image-${new Date().toISOString().replace(/[:.]/g, '-')}-${index + 1}.${extension}`
   if (image.url.startsWith('data:')) {
-    downloadFile(image.url, filename)
+    downloadFile(image.url, filenameFor(imageFileExtension(image, message.imageRequest)))
     return
   }
 
@@ -1285,10 +1412,11 @@ async function downloadImage(image: WebConsoleImage, message: WebConsoleMessage,
     if (!response.ok) throw new Error(`HTTP ${response.status}`)
     const blob = await response.blob()
     const objectUrl = URL.createObjectURL(blob)
-    downloadFile(objectUrl, filename)
-    URL.revokeObjectURL(objectUrl)
+    downloadFile(objectUrl, filenameFor(imageFileExtension(image, message.imageRequest, blob.type)))
+    // 同步 revoke 会让部分浏览器（Safari/Firefox）取消尚未开始的下载。
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 30_000)
   } catch {
-    downloadFile(image.url, filename)
+    downloadFile(image.url, filenameFor(imageFileExtension(image, message.imageRequest)), true)
   }
 }
 
@@ -1315,24 +1443,41 @@ async function regenerateImage(message: WebConsoleMessage): Promise<void> {
   errorMessage.value = ''
   submitting.value = true
 
+  // 用消息所属会话，而不是 await 之后的“当前会话”：用户可能在等待期间切换了会话。
+  const session = sessions.value.find((item) => item.messages.includes(message))
+  if (!session) {
+    submitting.value = false
+    return
+  }
+  let taskSubmitStarted = false
   try {
     await ensureRecoverableImageEditPayload(message)
+    const staleCacheKeys = (message.images || []).flatMap((image) => image.cacheKey ? [image.cacheKey] : [])
     message.content = pendingImageContent()
     replaceMessageImages(message, [])
     message.status = 'pending'
     message.imageTaskId = undefined
+    message.imageTaskApiKeyId = undefined
+    message.imageTaskEndpoint = undefined
     message.created_at = new Date().toISOString()
-    const session = currentSession.value
-    if (session) {
-      await createImageTaskForMessage(session, message)
-      touchSession(session)
-    }
+    taskSubmitStarted = true
+    if (staleCacheKeys.length > 0) void deleteCachedImages(staleCacheKeys)
+    await createImageTaskForMessage(session, message)
     await scrollToBottom()
   } catch (error) {
     errorMessage.value = webConsoleErrorMessage(error)
+    if (taskSubmitStarted) markImageSubmitFailed(session, message, error)
   } finally {
     submitting.value = false
   }
+}
+
+// 任务没提交成功就没有 imgtask_ ID，不会被轮询；若仍保持 pending，界面会永久转圈且隐藏“重新生成”按钮。
+function markImageSubmitFailed(session: WebConsoleSession, message: WebConsoleMessage, error: unknown): void {
+  if (message.imageTaskId) return
+  message.status = 'failed'
+  message.content = failedImageContent(webConsoleErrorMessage(error))
+  touchSession(session)
 }
 
 async function submit(): Promise<void> {
@@ -1345,6 +1490,11 @@ async function submit(): Promise<void> {
     return
   }
   if (!canSubmit.value || submitting.value || !selectedKey.value) return
+  const maskMismatch = imageTaskMode.value === 'edit' ? maskDimensionMismatchMessage() : ''
+  if (maskMismatch) {
+    errorMessage.value = maskMismatch
+    return
+  }
   const session = ensureSession()
   const input = prompt.value.trim()
   prompt.value = ''
@@ -1360,10 +1510,11 @@ async function submit(): Promise<void> {
   await scrollToBottom()
 
   submitting.value = true
+  let assistantMessage: WebConsoleMessage | null = null
   try {
     const imageRequest = createImageRequest(input)
     const editPayload = currentImageEditPayload()
-    const assistantMessage: WebConsoleMessage = {
+    assistantMessage = {
       id: createWebConsoleMessageId(),
       role: 'assistant',
       content: pendingImageContent(),
@@ -1391,6 +1542,9 @@ async function submit(): Promise<void> {
   } catch (error) {
     errorMessage.value = webConsoleErrorMessage(error)
     prompt.value = input
+    if (assistantMessage && session.messages.includes(assistantMessage)) {
+      markImageSubmitFailed(session, assistantMessage, error)
+    }
   } finally {
     submitting.value = false
   }
@@ -1412,8 +1566,13 @@ async function loadApiKeys(): Promise<void> {
 }
 
 function applyDefaultEndpoint(): void {
-  const preferred = publicSettings.value?.web_console_default_endpoint?.trim()
   const options = endpointOptions.value
+  // 用户上次选择的端点优先，其次是管理员配置的默认端点。
+  if (preferences.endpoint && options.some((item) => item.endpoint === preferences.endpoint)) {
+    selectedEndpoint.value = preferences.endpoint
+    return
+  }
+  const preferred = publicSettings.value?.web_console_default_endpoint?.trim()
   const resolvedPreferred = preferred && !isSiteEndpoint(preferred) ? preferred : SITE_ENDPOINT
   selectedEndpoint.value =
     (options.some((item) => item.endpoint === resolvedPreferred) ? resolvedPreferred : '') ||
@@ -1423,7 +1582,34 @@ function applyDefaultEndpoint(): void {
 
 function syncSelectedKeyWithEndpoint(): void {
   if (compatibleApiKeys.value.some((key) => key.id === selectedKeyId.value)) return
-  selectedKeyId.value = compatibleApiKeys.value[0]?.id || 0
+  const remembered = compatibleApiKeys.value.find((key) => key.id === preferences.apiKeyId)
+  selectedKeyId.value = remembered?.id || compatibleApiKeys.value[0]?.id || 0
+}
+
+// 用所选 Key 的 /v1/models 收敛模型列表（已应用分组白名单），拿不到时回退完整目录，不阻断生图。
+async function loadModelsForSelectedKey(): Promise<void> {
+  modelListController?.abort()
+  const key = selectedKey.value
+  if (!key) {
+    listedModelIDs.value = null
+    return
+  }
+  const controller = new AbortController()
+  modelListController = controller
+  try {
+    const ids = await asyncImageTasksAPI.listModels(requestEndpoint(selectedEndpoint.value), key.key, controller.signal)
+    if (!controller.signal.aborted) listedModelIDs.value = ids
+  } catch {
+    if (!controller.signal.aborted) listedModelIDs.value = null
+  }
+}
+
+function savePreferences(): void {
+  saveWebConsolePreferences({
+    endpoint: selectedEndpoint.value || undefined,
+    apiKeyId: selectedKeyId.value || undefined,
+    model: model.value || undefined,
+  })
 }
 
 watch(endpointOptions, () => {
@@ -1434,6 +1620,42 @@ watch(endpointOptions, () => {
 
 watch([selectedEndpoint, apiKeys], () => {
   syncSelectedKeyWithEndpoint()
+})
+
+watch(() => `${selectedEndpoint.value}\n${selectedKey.value?.id || 0}`, () => {
+  void loadModelsForSelectedKey()
+})
+
+watch(modelOptions, (options) => {
+  model.value = pickWebConsoleImageModel(options, model.value)
+}, { immediate: true })
+
+watch(model, (nextModel) => {
+  const sanitized = sanitizeWebConsoleImageOptionsForModel(nextModel, {
+    size: imageSize.value,
+    quality: imageQuality.value,
+    background: imageBackground.value,
+    complexity: imageComplexity.value,
+    outputFormat: imageOutputFormat.value,
+  })
+  imageSize.value = sanitized.size
+  imageQuality.value = sanitized.quality
+  imageBackground.value = sanitized.background
+  imageComplexity.value = sanitized.complexity
+  imageOutputFormat.value = sanitized.outputFormat
+}, { immediate: true })
+
+watch(imageBackground, (background) => {
+  if (background === 'transparent' && imageOutputFormat.value === 'jpeg') imageOutputFormat.value = 'png'
+})
+
+// 显式尺寸与比例互斥，避免用户以为比例生效。
+watch(imageSize, (size) => {
+  if (size) imageRatio.value = ''
+})
+
+watch([selectedEndpoint, selectedKeyId, model], () => {
+  if (apiKeysLoaded.value) savePreferences()
 })
 
 watch(currentSessionId, (sessionId) => {
@@ -1464,6 +1686,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   imageTaskPollingController.abort()
+  modelListController?.abort()
   revokeRuntimeImageObjectURLs()
 })
 </script>

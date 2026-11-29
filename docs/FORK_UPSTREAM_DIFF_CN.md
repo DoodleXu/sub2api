@@ -1041,11 +1041,15 @@ git diff --name-status refs/tags/upstream/v0.2.25^{}..HEAD
 - 内置“主端点”使用站内相对 `/v1` 路径，不再把对外展示的 `api_base_url` 当作浏览器跨域请求地址；自定义端点仍保留绝对 URL 和目标端 CORS 约束。历史会话中保存的旧主端点会在恢复轮询时自动映射回站内路径。
 - 生图模式只使用上游异步 Images 契约：浏览器以用户选中的 API Key 请求 `/v1/images/generations/async` 或 `/v1/images/edits/async`，再用同一 Key 轮询 `/v1/images/tasks/{task_id}`。
 - 2026-08-02 起，创作台轮询保留 HTTP 状态与上游错误码，只对网络故障、5xx、408/425/429 等可恢复错误继续重试；任务 404、鉴权失败等确定性 4xx 会立即停止、标记本地消息失败并清除失效任务引用。离开 `/console` 时通过 `AbortController` 取消全部在途任务查询和等待定时器，避免旧组件在后台继续轮询、重新进入后叠加重复请求。
-- 图片引用、蒙版和生成结果写入浏览器 Cache Storage；对象存储 CORS 阻止读取图片字节时，生成结果降级为预签名直链展示，但缓存、下载和复用为编辑参考图仍需桶允许前端来源的 `GET`/`HEAD`；删除会话只清理本地会话，不再创建或删除 fork 自建后端任务/归档记录。
+- 图片引用、蒙版和生成结果写入浏览器 Cache Storage；对象存储 CORS 阻止读取图片字节时，生成结果降级为预签名直链展示，但缓存、下载和复用为编辑参考图仍需桶允许前端来源的 `GET`/`HEAD`；删除会话只清理本地会话及其浏览器图片缓存，不再创建或删除 fork 自建后端任务/归档记录。
+- 2026-11-29 起，创作台模型与参数改由 `imageModels.ts` 能力目录统一维护：提供 `gpt-image-2.6-sunburst`、`gpt-image-2.6-flare`、`gpt-image-2.5-sunburst`、`gpt-image-2.5-flare`、`gpt-image-2`、`gpt-image-1.5`，移除已于 2026-10-23 下线的 `gpt-image-1`；默认模型仍为 `gpt-image-2`，不因升级静默切换用户成本。模型列表用所选 Key 调 `/v1/models` 收敛（已应用分组白名单，日期快照按族识别），拿不到或无已知图片模型时回退完整目录。质量档位按模型提供（2.5/2.6 额外 `xhigh`/`max`，各模型均有 `auto`）；2.6 额外提供 `complexity`（low/medium/high，省略时模型默认 high），其他模型不发送；透明背景仅对 1.5/2/2.5 提供并强制 PNG/WebP；1.5 只给标准尺寸。比例在未选尺寸时按模型换算：自定义尺寸模型换算为精确比例且最长边不超过 2048（保持原 2K 计费档），1.5 仍映射到最接近的标准尺寸；选择显式尺寸时比例禁用。切换模型会清掉新模型不支持的取值。网关对这些字段只透传、不校验，前端收敛是唯一防线。
+- 同期修复创作台缺陷：提交阶段失败（额度不足、网络错误等）的助手消息标记为失败并可重新生成，加载时把遗留的“无任务 ID 却处于进行中”消息转为失败态；删除或超出 50 个上限被淘汰的会话在组件生命周期内记为已丢弃，在途轮询醒来不再把会话写回列表，并同步释放 blob URL 与 Cache Storage；处理中轮询只在状态变化时落盘；重新生成绑定消息所属会话并清理旧结果缓存；输入法组合输入时回车不提交；压缩率允许 0；参考图限制 PNG/JPEG/WebP 且最多 8 张（含“用作参考图”入口）；蒙版必须是带透明通道的 PNG，且与 PNG 首图尺寸不一致时阻止提交；下载以实际 MIME 决定扩展名、延迟 revoke，跨域直链在新标签打开而不是把当前页导航走；预览改为 `object-contain` 不裁切非方图；轮询达到上限后提示刷新继续；`localStorage` 写满时给出提示而不中断流程；端点、Key、模型选择记入本地偏好。
 
 关键代码：
 
 - `frontend/src/views/user/WebConsoleView.vue`
+- `frontend/src/features/web-console/imageModels.ts`
+- `frontend/src/features/web-console/pngInfo.ts`
 - `frontend/src/features/web-console/utils.ts`
 - `frontend/src/features/web-console/storage.ts`
 - `frontend/src/api/asyncImageTasks.ts`
@@ -1073,6 +1077,7 @@ git diff --name-status refs/tags/upstream/v0.2.25^{}..HEAD
 - 上游若更新异步 Images 路由或任务结果格式，要同步检查 `utils.ts`、`asyncImageTasks.ts` 与创作台轮询逻辑的请求/响应兼容。
 - 上游若改异步任务错误契约或轮询实现，必须保留“确定性 4xx 终止、临时错误有限重试、组件卸载主动取消”三条边界，不能恢复无差别重试或跨路由存活的后台轮询。
 - 上游若调整公共设置加载或路由守卫，要确认 Web Console 开关仍在刷新后生效。
+- 上游若新增/下线图片模型或改变 `quality`、`complexity`、`background`、尺寸约束，要同步更新 `imageModels.ts` 能力目录及其测试；后端 `openai_images_direct.go` 的直调模型白名单与 `pkg/openai/constants.go` 模型目录也要与前端目录一致。
 
 ### 6. 生图管理
 

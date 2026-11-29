@@ -1,4 +1,5 @@
 import type { WebConsoleImageOptions, WebConsoleImageReference, WebConsoleImageTaskMode } from '@/features/web-console/types'
+import { resolveWebConsoleImageSize, webConsoleImageModelCapabilities } from '@/features/web-console/imageModels'
 
 export interface CreateAsyncImageTaskRequest {
   endpoint: string
@@ -70,18 +71,11 @@ function dataURLFile(reference: WebConsoleImageReference, fallbackName: string):
   return new File([bytes], reference.name || fallbackName, { type: match[1] })
 }
 
-function resolvedSize(options: WebConsoleImageOptions): string {
-  if (options.size) return options.size
-  if (options.ratio === '1:1') return '1024x1024'
-  if (['5:4', '4:3', '3:2', '16:9', '21:9'].includes(options.ratio || '')) return '1536x1024'
-  if (['4:5', '3:4', '2:3', '9:16', '9:21'].includes(options.ratio || '')) return '1024x1536'
-  return ''
-}
-
-function appendOptions(form: FormData, options: WebConsoleImageOptions): void {
-  const size = resolvedSize(options)
+function appendOptions(form: FormData, model: string, options: WebConsoleImageOptions): void {
+  const size = resolveWebConsoleImageSize(model, options)
   if (size) form.append('size', size)
   if (options.quality) form.append('quality', options.quality)
+  if (options.complexity && webConsoleImageModelCapabilities(model).complexity) form.append('complexity', options.complexity)
   if (options.background) form.append('background', options.background)
   if (options.outputFormat) form.append('output_format', options.outputFormat)
   if (options.outputCompression != null && options.outputFormat !== 'png') {
@@ -100,7 +94,7 @@ export async function create(request: CreateAsyncImageTaskRequest): Promise<{ ta
     const form = new FormData()
     form.append('model', request.model)
     form.append('prompt', request.prompt)
-    appendOptions(form, request.options)
+    appendOptions(form, request.model, request.options)
     references.forEach((reference, index) => form.append('image', dataURLFile(reference, `reference-${index}.png`)))
     if (request.mask_image) form.append('mask', dataURLFile(request.mask_image, 'mask.png'))
     response = await fetch(endpointURL(request.endpoint, '/images/edits/async'), { method: 'POST', headers, body: form })
@@ -111,9 +105,10 @@ export async function create(request: CreateAsyncImageTaskRequest): Promise<{ ta
       prompt: request.prompt,
       n: Math.min(Math.max(Math.trunc(options.count || 1), 1), 4),
     }
-    const size = resolvedSize(options)
+    const size = resolveWebConsoleImageSize(request.model, options)
     if (size) payload.size = size
     if (options.quality) payload.quality = options.quality
+    if (options.complexity && webConsoleImageModelCapabilities(request.model).complexity) payload.complexity = options.complexity
     if (options.background) payload.background = options.background
     if (options.outputFormat) payload.output_format = options.outputFormat
     if (options.outputCompression != null && options.outputFormat !== 'png') payload.output_compression = options.outputCompression
@@ -136,6 +131,21 @@ export async function get(endpoint: string, apiKey: string, id: string, signal?:
   return decodeResponse(response) as Promise<AsyncImageTask>
 }
 
+/** 读取该 API Key 实际可见的模型 ID（已应用分组白名单与账号映射）。 */
+export async function listModels(endpoint: string, apiKey: string, signal?: AbortSignal): Promise<string[]> {
+  const response = await fetch(endpointURL(endpoint, '/models'), {
+    headers: { Authorization: `Bearer ${apiKey}` },
+    cache: 'no-store',
+    signal,
+  })
+  const body = await decodeResponse(response)
+  const items: unknown[] = Array.isArray(body?.data) ? body.data : []
+  return items.flatMap((item) => {
+    const id = (item as { id?: unknown } | null)?.id
+    return typeof id === 'string' && id.trim() ? [id.trim()] : []
+  })
+}
+
 export function taskAssets(task: AsyncImageTask): AsyncImageTaskAsset[] {
   return (task.result?.data || []).flatMap((item, index) => item.url ? [{
     id: `${task.task_id}-${index}`,
@@ -148,6 +158,6 @@ export function taskAssets(task: AsyncImageTask): AsyncImageTaskAsset[] {
   }] : [])
 }
 
-export const asyncImageTasksAPI = { create, get, taskAssets }
+export const asyncImageTasksAPI = { create, get, listModels, taskAssets }
 
 export default asyncImageTasksAPI

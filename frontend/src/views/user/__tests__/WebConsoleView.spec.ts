@@ -10,6 +10,7 @@ const keysGetByIdMock = vi.hoisted(() => vi.fn())
 const fetchPublicSettingsMock = vi.hoisted(() => vi.fn())
 const createImageTaskMock = vi.hoisted(() => vi.fn())
 const getImageTaskMock = vi.hoisted(() => vi.fn())
+const listModelsMock = vi.hoisted(() => vi.fn())
 const taskAssetsMock = vi.hoisted(() => vi.fn((task: { assets?: unknown[] }) => task.assets || []))
 const appStore = vi.hoisted(() => ({
   cachedPublicSettings: {
@@ -36,6 +37,7 @@ vi.mock('@/api', () => ({
   asyncImageTasksAPI: {
     create: createImageTaskMock,
     get: getImageTaskMock,
+    listModels: listModelsMock,
     taskAssets: taskAssetsMock,
   },
 }))
@@ -122,6 +124,21 @@ async function openSelect(wrapper: ReturnType<typeof mount>, ariaLabel: string):
   await flushPromises()
 }
 
+function pngFile(name: string, width: number, height: number, colorType = 6): File {
+  const bytes = new Uint8Array(45)
+  bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0)
+  const view = new DataView(bytes.buffer)
+  view.setUint32(8, 13)
+  bytes.set([0x49, 0x48, 0x44, 0x52], 12)
+  view.setUint32(16, width)
+  view.setUint32(20, height)
+  bytes[24] = 8
+  bytes[25] = colorType
+  view.setUint32(33, 0)
+  bytes.set([0x49, 0x45, 0x4e, 0x44], 37)
+  return new File([bytes], name, { type: 'image/png' })
+}
+
 function selectOptionTexts(): string[] {
   return Array.from(document.body.querySelectorAll('[role="option"]')).map((option) => option.textContent?.trim() || '')
 }
@@ -137,6 +154,8 @@ describe('WebConsoleView', () => {
     fetchPublicSettingsMock.mockResolvedValue(appStore.cachedPublicSettings)
     createImageTaskMock.mockReset()
     getImageTaskMock.mockReset()
+    listModelsMock.mockReset()
+    listModelsMock.mockRejectedValue(new Error('models unavailable'))
     keysGetByIdMock.mockReset()
     keysGetByIdMock.mockRejectedValue(new Error('API Key not found'))
     taskAssetsMock.mockClear()
@@ -326,7 +345,15 @@ describe('WebConsoleView', () => {
 
     await openSelect(wrapper, '模型')
     const modelOptions = selectOptionTexts()
-    expect(modelOptions).toEqual(['gpt-image-2', 'gpt-image-1'])
+    expect(modelOptions).toEqual([
+      'GPT Image 2.6 Sunburst（精细）',
+      'GPT Image 2.6 Flare（快速）',
+      'GPT Image 2.5 Sunburst（精细）',
+      'GPT Image 2.5 Flare（快速）',
+      'GPT Image 2',
+      'GPT Image 1.5',
+    ])
+    expect(wrapper.get('button[aria-label="模型"]').text()).toBe('GPT Image 2')
     await wrapper.get('button[aria-label="模型"]').trigger('click')
   })
 
@@ -834,7 +861,7 @@ describe('WebConsoleView', () => {
     await new Promise((resolve) => setTimeout(resolve, 0))
     await flushPromises()
 
-    const firstMaskFile = new File(['mask-image-old'], 'mask-old.png', { type: 'image/png' })
+    const firstMaskFile = pngFile('mask-old.png', 1024, 1024)
     Object.defineProperty(fileInputs[1].element, 'files', { value: [firstMaskFile], configurable: true })
     await fileInputs[1].trigger('change')
     await new Promise((resolve) => setTimeout(resolve, 0))
@@ -845,7 +872,7 @@ describe('WebConsoleView', () => {
     await flushPromises()
     expect(wrapper.text()).not.toContain('mask-old.png')
 
-    const maskFile = new File(['mask-image'], 'mask.png', { type: 'image/png' })
+    const maskFile = pngFile('mask.png', 1024, 1024)
     Object.defineProperty(fileInputs[1].element, 'files', { value: [maskFile], configurable: true })
     await fileInputs[1].trigger('change')
     // jsdom 的 FileReader 读取耗时随运行器负载变化：等蒙版真正载入后再提交，避免 CI 上偶发竞态。
@@ -889,7 +916,7 @@ describe('WebConsoleView', () => {
     }))
     expect(cachePut).toHaveBeenCalledWith(expect.stringContaining('/edit-references/'), expect.any(Response))
     expect(localStorage.getItem('sub2api-web-console-sessions-v1')).not.toContain('c291cmNlLWltYWdl')
-    expect(localStorage.getItem('sub2api-web-console-sessions-v1')).not.toContain('bWFzay1pbWFnZQ')
+    expect(localStorage.getItem('sub2api-web-console-sessions-v1')).not.toContain('iVBORw0KGgo')
   })
 
   it('刷新后可从浏览器缓存恢复编辑参考图并重新生成', async () => {
@@ -1587,6 +1614,9 @@ describe('WebConsoleView', () => {
           role: 'assistant',
           content: '生图任务已提交，正在生成图片。',
           images: [],
+          imageTaskId: 'imgtask_running',
+          imageTaskApiKeyId: 1,
+          imageTaskEndpoint: '/',
           imageRequest: {
             prompt: '画一只猫',
             model: 'gpt-5.5',
@@ -1609,6 +1639,276 @@ describe('WebConsoleView', () => {
 
     expect(wrapper.get('[role="status"]').text()).toContain('生图任务已提交，正在生成图片。')
     expect(wrapper.findAll('button').some((button) => button.text().includes('重新生成'))).toBe(false)
+    expect(createImageTaskMock).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('按所选 Key 的模型列表收敛可选模型，并为 2.6 提供构图复杂度与扩展质量档位', async () => {
+    listModelsMock.mockResolvedValue(['gpt-5.5', 'gpt-image-2', 'gpt-image-2.6-flare', 'gpt-image-2.5-flare-2026-09-08'])
+    createImageTaskMock.mockResolvedValue({ task: { id: 'imgtask_26', task_id: 'imgtask_26', status: 'processing' } })
+    getImageTaskMock.mockResolvedValue({ id: 'imgtask_26', task_id: 'imgtask_26', status: 'processing' })
+
+    const wrapper = mount(WebConsoleView)
+    await flushPromises()
+
+    expect(listModelsMock).toHaveBeenCalledWith('/', 'sk-test', expect.any(AbortSignal))
+    await openSelect(wrapper, '模型')
+    expect(selectOptionTexts()).toEqual(['GPT Image 2.6 Flare（快速）', 'GPT Image 2', 'GPT Image 2.5 Flare 2026-09-08'])
+    expect(wrapper.find('button[aria-label="构图复杂度"]').exists()).toBe(false)
+
+    document.body.querySelectorAll<HTMLButtonElement>('[role="option"]')[0].click()
+    await flushPromises()
+    expect(wrapper.get('button[aria-label="构图复杂度"]').exists()).toBe(true)
+
+    await openSelect(wrapper, '质量')
+    expect(selectOptionTexts()).toEqual(['默认', '低', '中', '高', '超高', '最高', '自动'])
+    Array.from(document.body.querySelectorAll<HTMLButtonElement>('[role="option"]')).find((option) => option.textContent?.trim() === '超高')!.click()
+    await flushPromises()
+    await openSelect(wrapper, '构图复杂度')
+    Array.from(document.body.querySelectorAll<HTMLButtonElement>('[role="option"]')).find((option) => option.textContent?.trim() === '低')!.click()
+    await flushPromises()
+
+    await wrapper.get('textarea').setValue('一张复杂的信息图')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(createImageTaskMock).toHaveBeenCalledWith(expect.objectContaining({
+      model: 'gpt-image-2.6-flare',
+      options: expect.objectContaining({ quality: 'xhigh', complexity: 'low' }),
+    }))
+    expect(JSON.parse(localStorage.getItem('sub2api-web-console-preferences-v1') || '{}')).toEqual(expect.objectContaining({
+      model: 'gpt-image-2.6-flare',
+      apiKeyId: 1,
+    }))
+
+    // 切回不支持扩展档位的模型时，xhigh 与 complexity 必须被清掉，不能继续发给上游。
+    await openSelect(wrapper, '模型')
+    Array.from(document.body.querySelectorAll<HTMLButtonElement>('[role="option"]')).find((option) => option.textContent?.trim() === 'GPT Image 2')!.click()
+    await flushPromises()
+    expect(wrapper.find('button[aria-label="构图复杂度"]').exists()).toBe(false)
+    expect(wrapper.get('button[aria-label="质量"]').text()).toBe('默认')
+    wrapper.unmount()
+  })
+
+  it('提交阶段失败时把助手消息标记为失败，而不是永久转圈', async () => {
+    createImageTaskMock.mockRejectedValue(new Error('insufficient balance'))
+
+    const wrapper = mount(WebConsoleView)
+    await flushPromises()
+    await wrapper.get('textarea').setValue('画一张海报')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.find('[role="status"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('生图失败：insufficient balance')
+    expect(wrapper.findAll('button').some((button) => button.text().includes('重新生成'))).toBe(true)
+    const saved = loadWebConsoleSessions()
+    expect(saved[0].messages.find((message) => message.role === 'assistant')?.status).toBe('failed')
+  })
+
+  it('刷新后把没有任务 ID 的遗留进行中消息恢复为可重新生成的失败态', async () => {
+    saveWebConsoleSessions([
+      session({
+        messages: [{
+          id: 'message-orphan',
+          role: 'assistant',
+          content: '生图任务已提交，正在生成图片。',
+          images: [],
+          imageRequest: {
+            prompt: '画一只猫',
+            model: 'gpt-image-2',
+            options: { size: '', quality: '', background: '', outputFormat: 'png', count: 1 },
+          },
+          status: 'pending',
+          created_at: '2026-05-28T00:00:00.000Z',
+        }],
+      }),
+    ])
+
+    const wrapper = mount(WebConsoleView)
+    await flushPromises()
+
+    expect(wrapper.find('[role="status"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('生图任务未成功提交，请重新生成。')
+    expect(wrapper.findAll('button').some((button) => button.text().includes('重新生成'))).toBe(true)
+    expect(getImageTaskMock).not.toHaveBeenCalled()
+  })
+
+  it('删除仍在轮询的会话后，轮询醒来不会把会话写回列表', async () => {
+    vi.useFakeTimers()
+    const cacheDelete = vi.fn().mockResolvedValue(true)
+    vi.stubGlobal('caches', {
+      open: vi.fn().mockResolvedValue({ match: vi.fn().mockResolvedValue(null), put: vi.fn(), delete: cacheDelete }),
+    })
+    saveWebConsoleSessions([
+      session({
+        id: 'session-polling-delete',
+        title: '待删除的轮询会话',
+        updated_at: '2026-08-02T00:01:00.000Z',
+        messages: [{
+          id: 'message-polling-delete',
+          role: 'assistant',
+          content: '生图任务已提交，正在生成图片。',
+          images: [{ url: '', cacheKey: '/__sub2api_web_console_image_cache__/old-asset?v=1' }],
+          imageTaskId: 'imgtask_polling_delete',
+          imageTaskApiKeyId: 1,
+          imageTaskEndpoint: '/',
+          imageRequest: {
+            prompt: '一张仍在生成的海报',
+            model: 'gpt-image-2',
+            options: { size: '', quality: '', background: '', outputFormat: 'png', count: 1 },
+          },
+          status: 'processing',
+          created_at: '2026-08-02T00:00:00.000Z',
+        }],
+      }),
+      session({ id: 'session-keep', title: '保留的会话' }),
+    ])
+    getImageTaskMock.mockResolvedValue({ id: 'imgtask_polling_delete', task_id: 'imgtask_polling_delete', status: 'processing' })
+
+    const wrapper = mount(WebConsoleView)
+    await flushPromises()
+    expect(getImageTaskMock).toHaveBeenCalledTimes(1)
+
+    await wrapper.get('button[aria-label="删除当前会话"]').trigger('click')
+    await flushPromises()
+    expect(cacheDelete).toHaveBeenCalledWith('/__sub2api_web_console_image_cache__/old-asset?v=1')
+
+    getImageTaskMock.mockResolvedValue({
+      id: 'imgtask_polling_delete', task_id: 'imgtask_polling_delete', status: 'completed',
+      assets: [{ url: 'data:image/png;base64,ZmFrZQ==', asset_index: 0 }],
+    })
+    await vi.advanceTimersByTimeAsync(4000)
+    await flushPromises()
+
+    const stored = loadWebConsoleSessions()
+    expect(stored.some((item) => item.id === 'session-polling-delete')).toBe(false)
+    expect(stored.some((item) => item.id === 'session-keep')).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('处理中轮询不会每次都重写本地会话', async () => {
+    vi.useFakeTimers()
+    saveWebConsoleSessions([
+      session({
+        messages: [{
+          id: 'message-processing',
+          role: 'assistant',
+          content: '生图任务已提交，正在生成图片。',
+          images: [],
+          imageTaskId: 'imgtask_processing',
+          imageTaskApiKeyId: 1,
+          imageTaskEndpoint: '/',
+          imageRequest: {
+            prompt: '一张仍在生成的海报',
+            model: 'gpt-image-2',
+            options: { size: '', quality: '', background: '', outputFormat: 'png', count: 1 },
+          },
+          status: 'processing',
+          created_at: '2026-08-02T00:00:00.000Z',
+        }],
+      }),
+    ])
+    getImageTaskMock.mockResolvedValue({ id: 'imgtask_processing', task_id: 'imgtask_processing', status: 'processing' })
+    const wrapper = mount(WebConsoleView)
+    await flushPromises()
+    const storedBefore = localStorage.getItem('sub2api-web-console-sessions-v1')
+
+    await vi.advanceTimersByTimeAsync(6000)
+    await flushPromises()
+
+    expect(getImageTaskMock.mock.calls.length).toBeGreaterThanOrEqual(3)
+    // 状态未变化时不能刷新 updated_at / 重排会话，因此落盘内容应保持不变。
+    expect(localStorage.getItem('sub2api-web-console-sessions-v1')).toBe(storedBefore)
+    wrapper.unmount()
+  })
+
+  it('输入法组合输入时按回车不会提交', async () => {
+    createImageTaskMock.mockResolvedValue({ task: { id: 'imgtask_ime', task_id: 'imgtask_ime', status: 'processing' } })
+    getImageTaskMock.mockResolvedValue({ id: 'imgtask_ime', task_id: 'imgtask_ime', status: 'processing' })
+    const wrapper = mount(WebConsoleView)
+    await flushPromises()
+
+    const textarea = wrapper.get('textarea')
+    await textarea.setValue('画一只')
+    await textarea.trigger('keydown', { key: 'Enter', isComposing: true })
+    await textarea.trigger('keydown', { key: 'Enter', keyCode: 229 })
+    await flushPromises()
+    expect(createImageTaskMock).not.toHaveBeenCalled()
+
+    await textarea.trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(createImageTaskMock).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it('压缩率允许设置为 0', async () => {
+    createImageTaskMock.mockResolvedValue({ task: { id: 'imgtask_zero', task_id: 'imgtask_zero', status: 'processing' } })
+    getImageTaskMock.mockResolvedValue({ id: 'imgtask_zero', task_id: 'imgtask_zero', status: 'processing' })
+    const wrapper = mount(WebConsoleView)
+    await flushPromises()
+
+    await openSelect(wrapper, '格式')
+    Array.from(document.body.querySelectorAll<HTMLButtonElement>('[role="option"]')).find((option) => option.textContent?.trim() === 'JPEG')!.click()
+    await flushPromises()
+    const compression = wrapper.get('input[type="number"][max="100"]')
+    await compression.setValue('0')
+    await compression.trigger('change')
+    await wrapper.get('textarea').setValue('压缩海报')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(createImageTaskMock).toHaveBeenCalledWith(expect.objectContaining({
+      options: expect.objectContaining({ outputFormat: 'jpeg', outputCompression: 0 }),
+    }))
+    wrapper.unmount()
+  })
+
+  it('拒绝没有透明通道的蒙版和不受支持的参考图格式', async () => {
+    const wrapper = mount(WebConsoleView)
+    await flushPromises()
+
+    const fileInputs = wrapper.findAll('input[type="file"]')
+    Object.defineProperty(fileInputs[0].element, 'files', {
+      value: [new File(['heic'], 'photo.heic', { type: 'image/heic' })],
+      configurable: true,
+    })
+    await fileInputs[0].trigger('change')
+    await flushPromises()
+    expect(wrapper.text()).toContain('参考图仅支持 PNG、JPEG、WebP 格式')
+
+    Object.defineProperty(fileInputs[1].element, 'files', { value: [pngFile('opaque-mask.png', 1024, 1024, 2)], configurable: true })
+    await fileInputs[1].trigger('change')
+    await vi.waitFor(async () => {
+      await flushPromises()
+      expect(wrapper.text()).toContain('蒙版必须带透明通道')
+    })
+    expect(wrapper.text()).not.toContain('opaque-mask.png')
+  })
+
+  it('蒙版尺寸与第一张参考图不一致时阻止提交', async () => {
+    const wrapper = mount(WebConsoleView)
+    await flushPromises()
+
+    const fileInputs = wrapper.findAll('input[type="file"]')
+    Object.defineProperty(fileInputs[0].element, 'files', { value: [pngFile('source.png', 1024, 1536)], configurable: true })
+    await fileInputs[0].trigger('change')
+    await vi.waitFor(async () => {
+      await flushPromises()
+      expect(wrapper.find('img[alt="source.png"]').exists()).toBe(true)
+    })
+    Object.defineProperty(fileInputs[1].element, 'files', { value: [pngFile('mask.png', 1024, 1024)], configurable: true })
+    await fileInputs[1].trigger('change')
+    await vi.waitFor(async () => {
+      await flushPromises()
+      expect(wrapper.text()).toContain('mask.png')
+    })
+
+    await wrapper.get('textarea').setValue('只改背景')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('蒙版尺寸（1024x1024）必须与第一张参考图（1024x1536）一致。')
     expect(createImageTaskMock).not.toHaveBeenCalled()
   })
 
