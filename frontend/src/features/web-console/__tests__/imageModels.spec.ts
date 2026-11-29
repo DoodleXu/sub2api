@@ -2,16 +2,23 @@ import { describe, expect, it } from 'vitest'
 
 import {
   DEFAULT_WEB_CONSOLE_IMAGE_MODEL,
+  WEB_CONSOLE_GIF_FRAME_COUNT,
+  WEB_CONSOLE_GIF_FRAME_DURATION_MS,
   WEB_CONSOLE_IMAGE_RATIOS,
+  clampWebConsoleGifFrameCount,
+  clampWebConsoleGifFrameDuration,
   isValidWebConsoleCustomImageSize,
   pickWebConsoleImageModel,
   resolveWebConsoleImageSize,
   sanitizeWebConsoleImageOptionsForModel,
   webConsoleImageBackgroundOptions,
+  webConsoleImageFormatSupportsCompression,
   webConsoleImageModelCapabilities,
   webConsoleImageModelFamily,
   webConsoleImageModelOptions,
+  webConsoleImageOutputFormatOptions,
   webConsoleImageQualityOptions,
+  webConsoleImageRequestConflict,
   webConsoleImageSizeOptions,
 } from '../imageModels'
 import { pngImageInfo } from '../pngInfo'
@@ -88,6 +95,71 @@ describe('web console image model catalog', () => {
     expect(sanitizeWebConsoleImageOptionsForModel('gpt-image-2.6-flare', {
       size: '', quality: 'max', background: 'transparent', complexity: 'medium', outputFormat: 'jpeg',
     })).toEqual({ size: '', quality: 'max', background: '', complexity: 'medium', outputFormat: 'jpeg' })
+    // GIF/SVG 只对 2.6 开放；编辑模式下 SVG 不可用。
+    expect(sanitizeWebConsoleImageOptionsForModel('gpt-image-2.5-flare', {
+      size: '', quality: '', background: '', complexity: '', outputFormat: 'gif',
+    }).outputFormat).toBe('png')
+    expect(sanitizeWebConsoleImageOptionsForModel('gpt-image-2.6-flare', {
+      size: '', quality: '', background: '', complexity: '', outputFormat: 'svg', mode: 'edit',
+    }).outputFormat).toBe('png')
+    expect(sanitizeWebConsoleImageOptionsForModel('gpt-image-2.6-sunburst', {
+      size: '', quality: '', background: '', complexity: '', outputFormat: 'gif', mode: 'edit',
+    }).outputFormat).toBe('gif')
+  })
+})
+
+describe('web console native GIF / SVG / markup capabilities', () => {
+  it('flags GIF/SVG for 2.6 only and markup for 2.5/2.6', () => {
+    const flags = (model: string) => {
+      const { gifOutput, svgOutput, markup } = webConsoleImageModelCapabilities(model)
+      return { gifOutput, svgOutput, markup }
+    }
+    expect(flags('gpt-image-2.6-flare-2026-11-01')).toEqual({ gifOutput: true, svgOutput: true, markup: true })
+    expect(flags('gpt-image-2.5-sunburst')).toEqual({ gifOutput: false, svgOutput: false, markup: true })
+    expect(flags('gpt-image-2')).toEqual({ gifOutput: false, svgOutput: false, markup: false })
+    expect(flags('gpt-image-1.5')).toEqual({ gifOutput: false, svgOutput: false, markup: false })
+    expect(flags('unknown-image-model')).toEqual({ gifOutput: false, svgOutput: false, markup: false })
+  })
+
+  it('offers formats by model, background and task mode', () => {
+    expect(values(webConsoleImageOutputFormatOptions('gpt-image-2'))).toEqual(['png', 'jpeg', 'webp'])
+    expect(values(webConsoleImageOutputFormatOptions('gpt-image-2.6-flare'))).toEqual(['png', 'jpeg', 'webp', 'gif', 'svg'])
+    expect(values(webConsoleImageOutputFormatOptions('gpt-image-2.6-flare', { mode: 'edit' }))).toEqual(['png', 'jpeg', 'webp', 'gif'])
+    expect(values(webConsoleImageOutputFormatOptions('gpt-image-2', { background: 'transparent' }))).toEqual(['png', 'webp'])
+    expect(webConsoleImageOutputFormatOptions('gpt-image-2.6-flare').filter((item) => ['gif', 'svg'].includes(item.value))
+      .every((item) => item.label.includes('可能不可用'))).toBe(true)
+  })
+
+  it('clamps GIF frame parameters to the documented ranges', () => {
+    expect(clampWebConsoleGifFrameCount(1)).toBe(2)
+    expect(clampWebConsoleGifFrameCount(40)).toBe(16)
+    expect(clampWebConsoleGifFrameCount(7.8)).toBe(7)
+    expect(clampWebConsoleGifFrameCount('')).toBe(WEB_CONSOLE_GIF_FRAME_COUNT.default)
+    expect(clampWebConsoleGifFrameDuration(5)).toBe(20)
+    expect(clampWebConsoleGifFrameDuration(255)).toBe(260)
+    expect(clampWebConsoleGifFrameDuration(99999)).toBe(2000)
+    expect(clampWebConsoleGifFrameDuration(Number.NaN)).toBe(WEB_CONSOLE_GIF_FRAME_DURATION_MS.default)
+  })
+
+  it('reports compression support per format', () => {
+    expect(['png', 'gif', 'svg'].map(webConsoleImageFormatSupportsCompression)).toEqual([false, false, false])
+    expect(['jpeg', 'webp'].map(webConsoleImageFormatSupportsCompression)).toEqual([true, true])
+  })
+
+  it('detects mutually exclusive request combinations', () => {
+    const base = { mode: 'generate' as 'generate' | 'edit', outputFormat: 'png', count: 1, hasMask: false, hasMarkup: false }
+    const conflict = (model: string, overrides: Partial<typeof base>) => webConsoleImageRequestConflict(model, { ...base, ...overrides })
+    expect(conflict('gpt-image-2.6-flare', { outputFormat: 'gif' })).toBe('')
+    expect(conflict('gpt-image-2.6-flare', { outputFormat: 'gif', mode: 'edit' })).toBe('')
+    expect(conflict('gpt-image-2.5-flare', { outputFormat: 'gif' })).toContain('不支持 GIF')
+    expect(conflict('gpt-image-2.6-flare', { outputFormat: 'gif', mode: 'edit', hasMask: true })).toContain('GIF 动图不能与蒙版同时使用')
+    expect(conflict('gpt-image-2', { outputFormat: 'svg' })).toContain('不支持 SVG')
+    expect(conflict('gpt-image-2.6-sunburst', { outputFormat: 'svg', mode: 'edit' })).toContain('编辑模式不能输出 SVG')
+    expect(conflict('gpt-image-2.6-sunburst', { outputFormat: 'svg', count: 2 })).toContain('只能生成 1 张')
+    expect(conflict('gpt-image-2.5-sunburst', { mode: 'edit', hasMarkup: true })).toBe('')
+    expect(conflict('gpt-image-2.5-sunburst', { hasMarkup: true })).toContain('只能用于编辑模式')
+    expect(conflict('gpt-image-2', { mode: 'edit', hasMarkup: true })).toContain('不支持标注层')
+    expect(conflict('gpt-image-2.6-flare', { mode: 'edit', hasMarkup: true, hasMask: true })).toContain('标注层不能与蒙版同时使用')
   })
 })
 

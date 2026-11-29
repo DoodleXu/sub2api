@@ -1915,4 +1915,150 @@ describe('WebConsoleView', () => {
     expect(createImageTaskMock).not.toHaveBeenCalled()
   })
 
+  it('2.6 提供 GIF 动图并提交收敛后的帧参数，切回不支持的模型时格式回落为 PNG', async () => {
+    createImageTaskMock.mockResolvedValue({ task: { id: 'imgtask_gif', task_id: 'imgtask_gif', status: 'processing' } })
+    getImageTaskMock.mockResolvedValue({ id: 'imgtask_gif', task_id: 'imgtask_gif', status: 'processing' })
+    const wrapper = mount(WebConsoleView)
+    await flushPromises()
+
+    await openSelect(wrapper, '格式')
+    expect(selectOptionTexts()).toEqual(['PNG', 'JPEG', 'WebP'])
+    await openSelect(wrapper, '格式')
+    await chooseOption(wrapper, '模型', 'GPT Image 2.6 Flare（快速）')
+    await openSelect(wrapper, '格式')
+    expect(selectOptionTexts()).toEqual(['PNG', 'JPEG', 'WebP', 'GIF 动图（可能不可用）', 'SVG 矢量（可能不可用）'])
+    clickOption('GIF 动图（可能不可用）')
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="gif-options"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="native-format-warning"]').text()).toContain('可能不可用')
+    expect(wrapper.get('input[type="number"][max="100"]').attributes('disabled')).toBeDefined()
+    const frameCount = wrapper.get('input[aria-label="GIF 帧数"]')
+    await frameCount.setValue(40)
+    await frameCount.trigger('change')
+    const frameDuration = wrapper.get('input[aria-label="每帧时长"]')
+    await frameDuration.setValue(255)
+    await frameDuration.trigger('change')
+    expect((frameCount.element as HTMLInputElement).value).toBe('16')
+    expect((frameDuration.element as HTMLInputElement).value).toBe('260')
+
+    await wrapper.get('textarea').setValue('一只眨眼的猫')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(createImageTaskMock).toHaveBeenCalledWith(expect.objectContaining({
+      model: 'gpt-image-2.6-flare',
+      options: expect.objectContaining({ outputFormat: 'gif', frameCount: 16, frameDurationMs: 260, outputCompression: null }),
+    }))
+
+    await chooseOption(wrapper, '模型', 'GPT Image 2')
+    expect(wrapper.get('button[aria-label="格式"]').text()).toBe('PNG')
+    expect(wrapper.find('[data-testid="gif-options"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('SVG 只在生成模式出现且张数锁定为 1，切到编辑模式时回落为 PNG', async () => {
+    const wrapper = mount(WebConsoleView)
+    await flushPromises()
+    await chooseOption(wrapper, '模型', 'GPT Image 2.6 Sunburst（精细）')
+    const count = wrapper.get('input[type="number"][min="1"]')
+    await count.setValue(3)
+    await count.trigger('change')
+    await chooseOption(wrapper, '格式', 'SVG 矢量（可能不可用）')
+
+    expect((count.element as HTMLInputElement).value).toBe('1')
+    expect(count.attributes('disabled')).toBeDefined()
+
+    await wrapper.findAll('button').find((button) => button.text() === '编辑')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.get('button[aria-label="格式"]').text()).toBe('PNG')
+    await openSelect(wrapper, '格式')
+    expect(selectOptionTexts()).not.toContain('SVG 矢量（可能不可用）')
+    expect(selectOptionTexts()).toContain('GIF 动图（可能不可用）')
+    wrapper.unmount()
+  })
+
+  it('2.5/2.6 编辑时提交 markup 标注层，并与蒙版互斥', async () => {
+    createImageTaskMock.mockResolvedValue({ task: { id: 'imgtask_markup', task_id: 'imgtask_markup', status: 'processing' } })
+    getImageTaskMock.mockResolvedValue({ id: 'imgtask_markup', task_id: 'imgtask_markup', status: 'processing' })
+    const wrapper = mount(WebConsoleView)
+    await flushPromises()
+    expect(wrapper.findAll('button').some((button) => button.text().includes('上传标注层'))).toBe(false)
+    await chooseOption(wrapper, '模型', 'GPT Image 2.5 Sunburst（精细）')
+    expect(wrapper.findAll('button').some((button) => button.text().includes('上传标注层'))).toBe(true)
+
+    const fileInputs = wrapper.findAll('input[type="file"]')
+    Object.defineProperty(fileInputs[0].element, 'files', { value: [pngFile('source.png', 1024, 1024)], configurable: true })
+    await fileInputs[0].trigger('change')
+    await vi.waitFor(async () => {
+      await flushPromises()
+      expect(wrapper.find('img[alt="source.png"]').exists()).toBe(true)
+    })
+
+    Object.defineProperty(fileInputs[2].element, 'files', { value: [pngFile('opaque-markup.png', 1024, 1024, 2)], configurable: true })
+    await fileInputs[2].trigger('change')
+    await vi.waitFor(async () => {
+      await flushPromises()
+      expect(wrapper.text()).toContain('标注层必须是含透明像素的 PNG')
+    })
+
+    Object.defineProperty(fileInputs[2].element, 'files', { value: [pngFile('markup.png', 1024, 1024)], configurable: true })
+    await fileInputs[2].trigger('change')
+    await vi.waitFor(async () => {
+      await flushPromises()
+      expect(wrapper.find('[data-testid="markup-preview"]').exists()).toBe(true)
+    })
+
+    Object.defineProperty(fileInputs[1].element, 'files', { value: [pngFile('mask.png', 1024, 1024)], configurable: true })
+    await fileInputs[1].trigger('change')
+    await flushPromises()
+    expect(wrapper.text()).toContain('标注层不能与蒙版同时使用，请先移除标注层。')
+    expect(wrapper.text()).not.toContain('mask.png')
+
+    await wrapper.get('textarea').setValue('把圈出的杯子换成红色')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(createImageTaskMock).toHaveBeenCalledWith(expect.objectContaining({
+      mode: 'edit',
+      model: 'gpt-image-2.5-sunburst',
+      mask_image: null,
+      markup_image: expect.objectContaining({ name: 'markup.png', data_url: expect.stringMatching(/^data:image\/png;base64,/) }),
+    }))
+    const stored = JSON.parse(localStorage.getItem('sub2api-web-console-sessions-v1') || '[]') as WebConsoleSession[]
+    const storedRequest = stored.flatMap((item) => item.messages).find((message) => message.imageRequest)?.imageRequest
+    expect(storedRequest?.markupImage).toEqual(expect.objectContaining({ name: 'markup.png', data_url: '' }))
+    wrapper.unmount()
+  })
+
+  it('GIF 与蒙版同时使用时在前端拦截', async () => {
+    const wrapper = mount(WebConsoleView)
+    await flushPromises()
+    await chooseOption(wrapper, '模型', 'GPT Image 2.6 Flare（快速）')
+    const fileInputs = wrapper.findAll('input[type="file"]')
+    Object.defineProperty(fileInputs[0].element, 'files', { value: [pngFile('source.png', 1024, 1024)], configurable: true })
+    await fileInputs[0].trigger('change')
+    Object.defineProperty(fileInputs[1].element, 'files', { value: [pngFile('mask.png', 1024, 1024)], configurable: true })
+    await fileInputs[1].trigger('change')
+    await vi.waitFor(async () => {
+      await flushPromises()
+      expect(wrapper.text()).toContain('mask.png')
+    })
+    await chooseOption(wrapper, '格式', 'GIF 动图（可能不可用）')
+
+    await wrapper.get('textarea').setValue('让背景动起来')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.text()).toContain('GIF 动图不能与蒙版同时使用')
+    expect(createImageTaskMock).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
 })
+
+function clickOption(text: string): void {
+  Array.from(document.body.querySelectorAll<HTMLButtonElement>('[role="option"]')).find((option) => option.textContent?.trim() === text)!.click()
+}
+
+async function chooseOption(wrapper: ReturnType<typeof mount>, ariaLabel: string, text: string): Promise<void> {
+  await openSelect(wrapper, ariaLabel)
+  clickOption(text)
+  await flushPromises()
+}
