@@ -1,5 +1,11 @@
 # Fork 与上游功能差异维护台账
 
+## 2026-11-27 最近 20 个提交审核修复
+
+- **Alpha Search 停用门控（合并 v0.2.25 回归）**：上游 `fe5e7fa40` 在 `/alpha/search` 与 PAT Responses 兜底路径用 `shouldDisable := handleFailoverSideEffects(...)` 和 `!shouldDisable && pool…` 防止已停用账号同号重放，v0.2.25 合并时 fork 保留了旧结构、丢弃了返回值。现两条路径统一走 `alphaSearchFailoverError`：仅在 `shouldApplyOpenAIAlphaSearchAccountErrorSideEffects` 允许时写账号状态，账号被判定停用时关闭同账号重试，并改用 `newOpenAIAccountFailoverError`（访问状态错误关闭同号重试、统一客户端文案，OAuth 瞬时 429 沿用同号重试窗口），与 images/embeddings/WS 一致。模型冷却 key 仍沿用 fork 主转发的 `upstreamModel` 口径，未改用上游 `openAIAlphaSearchSchedulingModel`。后续同步上游时，Alpha Search failover 分支须保留该 helper。
+- **WS HTTP bridge 错误事件**：上游 `2b7437832`/`4339d5061` 只修了 HTTP 透传。新增 `buildOpenAIPassthroughClientErrorPayload`（从 `writeOpenAIPassthroughStructuredErrorEnvelope` 抽出，type/code/param/message 逐字段脱敏与 256 字节上限），WS bridge 非 failover 错误改用 `buildOpenAIWSHTTPBridgeUpstreamErrorEvent`：先应用管理员错误透传规则，400（含 `invalid_encrypted_content`）与上下文超限保留结构化字段，其余错误保持 `upstream_error` 但 message 同样屏蔽账号凭据与自定义 base_url 主机名。
+- 回归测试：`TestForwardAlphaSearchPoolModeAccessStateForbiddenDoesNotRetrySameAccount`、`openai_ws_http_bridge_error_event_test.go`（3 项）；修复前均失败、修复后通过。
+
 ## 2026-11-27 发版 v0.2.42
 
 - annotated tag `v0.2.42` 指向已推送默认分支的 `a94ca7764f2fce6b7a18ee64a4ebc3c447fb98ca`，包含下方官方 v0.2.25 同步（PR #3，合并提交 `4e78f1417`）、合并后的 CI 修复（分组日汇总持久化时区迁移 253、账号成本测试口径、创作台蒙版用例竞态）；版本源为 `0.2.42`。
@@ -21,7 +27,7 @@
 - 上游计费探测重构为 `fetchBilling` 后，fork 的 New API 使用日志回退只在上游真实返回 404/405 时触发（新增 `errBillingEndpointNotFound`，仍视为 unsupported，官方域直接跳过的路径不回退）；`/v1/usage` 实际花费补充探测复用 `fetchBilling` 解析出的地址、密钥、代理与 TLS 画像。
 - Anthropic 兼容用量：采用上游 `normalizeAnthropicCompatiblePromptUsage`（含 Kimi message_start/delta 语义修复与显式 cache_read 优先），删除 fork 功能重叠的 `normalizeCNProviderUsageAliases`。
 - Cyber 会话屏蔽：采用上游按已屏蔽前缀长度精确匹配 transcript 的修复（#8519，长会话不再因 256 项截断被误拦），`CyberSessionBlockStore`/`CyberSessionBlock` 用上游结构；保留 fork 的旧单 key 存储回退、写入结果 bool 返回、`CyberSessionBlockKeyWithFallback`（Alpha Search `body.id`）与 `FindCyberSessionBlockedKey`，新增 `MarkCyberSessionBlockedKey`。顺带修复 fork 旧回退把 `[]string` 传给 `firstNonEmptyString(...any)` 导致永远写入空 key 的缺陷。
-- Alpha Search 保留 fork 简化的 failover/运维记录结构，接入上游账号副作用判定：401/404/405 与非账号状态类 403（如“Literature search is unavailable.”）只换号、不写账号错误，避免一条请求逐号停掉整个号池。
+- Alpha Search 保留 fork 简化的 failover/运维记录结构，接入上游账号副作用判定：401/404/405 与非账号状态类 403（如“Literature search is unavailable.”）只换号、不写账号错误，避免一条请求逐号停掉整个号池。（本轮漏掉的 `!shouldDisable` 同号重放门控已在 2026-11-27 审核修复中补回。）
 - 生图：保留 fork 的真实图片校验、8 张参考图、单件/总量上限，上游新增的 `markup` 上传同样走校验、只允许一次并计入总量；上游 Codex 直连 JSON 回退（stream=true 仍返回整图时转成完成事件，避免已计费图片被丢弃或换号重试）替代 fork 原先的直接忽略，并保留首图 TTFT 统计；保留 Agent Identity 脱敏，接入 `requiresCodexDirectImages`。
 - 生图意图识别采用上游字节预检与单次根遍历结构，但继续不把 Responses Lite `input[].additional_tools` 里的 `image_gen` 视为生图意图（见 2026-07-12 规则）。
 - OpenAI 调度：保留 fork 的布尔资格判断、利润门、代理隔离观测与 Guardian 父账号粘性；移植上游 1K/2K/4K 生图尺寸分档（`selectAccountWithSchedulerBySize`、尺寸否决与溢出绑定）以及“分组隐私要求复用认证快照”。快照服务采用上游“冷却账号保留在快照成员中、读取时再判时间类阻断”的修复（候选查询仍排除归档账号与失效母账号），保留 fork 的设置服务注入与全量重建请求通道。网关调度阈值过滤改用上游原地压缩实现（两个调用方传入的都是独占的新切片）。

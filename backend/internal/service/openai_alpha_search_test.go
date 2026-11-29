@@ -563,3 +563,52 @@ func (r *alphaSearchAccountStateRepo) SetError(_ context.Context, _ int64, error
 	r.lastError = errorMsg
 	return nil
 }
+
+// 回归：合并上游 fe5e7fa40 时曾丢失 !shouldDisable 门控。号池模式把 403 配成
+// 可重试时，账号/工作区已停用的 403 不得在同一账号上重放；而搜索工具自身的
+// 403 拒绝不写账号状态，仍按号池配置允许同账号重试。
+func TestForwardAlphaSearchPoolModeAccessStateForbiddenDoesNotRetrySameAccount(t *testing.T) {
+	cases := []struct {
+		name          string
+		upstreamBody  string
+		wantRetrySame bool
+	}{
+		{name: "deactivated workspace", upstreamBody: `{"error":{"code":"deactivated_workspace","message":"Workspace is deactivated"}}`, wantRetrySame: false},
+		{name: "tool-level refusal", upstreamBody: `{"detail":"Literature search is unavailable."}`, wantRetrySame: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			body := []byte(`{"id":"search-session","model":"gpt-5.6-sol","commands":{}}`)
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/alpha/search", bytes.NewReader(body))
+			upstream := &httpUpstreamRecorder{resp: &http.Response{
+				StatusCode: http.StatusForbidden,
+				Header:     http.Header{"Content-Type": []string{"application/json"}},
+				Body:       io.NopCloser(strings.NewReader(tc.upstreamBody)),
+			}}
+			repo := &alphaSearchAccountStateRepo{}
+			cfg := &config.Config{}
+			service := &OpenAIGatewayService{
+				cfg:              cfg,
+				httpUpstream:     upstream,
+				accountRepo:      repo,
+				rateLimitService: NewRateLimitService(repo, nil, cfg, nil, nil),
+			}
+			account := &Account{ID: 47, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Concurrency: 1, Credentials: map[string]any{
+				"api_key":                      "sk-test",
+				"pool_mode":                    true,
+				"pool_mode_retry_status_codes": []any{float64(http.StatusForbidden)},
+			}}
+
+			_, err := service.ForwardAlphaSearch(context.Background(), c, account, body)
+
+			var failoverErr *UpstreamFailoverError
+			require.ErrorAs(t, err, &failoverErr)
+			require.Equal(t, http.StatusForbidden, failoverErr.StatusCode)
+			require.Equal(t, tc.wantRetrySame, failoverErr.RetryableOnSameAccount)
+			if !tc.wantRetrySame {
+				require.Equal(t, OpenAIUpstreamAccessStateReason, failoverErr.Reason)
+			}
+		})
+	}
+}
