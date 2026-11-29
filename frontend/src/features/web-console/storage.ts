@@ -132,6 +132,7 @@ function sanitizeSessionForStorage(session: WebConsoleSession): WebConsoleSessio
           ...message.imageRequest,
           referenceImages: message.imageRequest.referenceImages?.map(sanitizeImageReferenceForStorage) || [],
           maskImage: message.imageRequest.maskImage ? sanitizeImageReferenceForStorage(message.imageRequest.maskImage) : null,
+          markupImage: message.imageRequest.markupImage ? sanitizeImageReferenceForStorage(message.imageRequest.markupImage) : null,
         },
       }
     }),

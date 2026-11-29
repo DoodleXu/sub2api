@@ -1,9 +1,10 @@
-import type { WebConsoleImageOptions } from './types'
+import type { WebConsoleImageOptions, WebConsoleImageTaskMode } from './types'
 
 // 创作台图片模型能力目录。能力口径来自 OpenAI Images 官方文档：
 // - gpt-image-2：quality 至 high/auto，支持自定义尺寸，透明背景为预览能力；
-// - gpt-image-2.5 / 2.6（Sunburst、Flare）：quality 额外支持 xhigh/max，支持自定义尺寸；
-// - gpt-image-2.6：额外支持 complexity（low/medium/high，省略时模型默认 high）；
+// - gpt-image-2.5 / 2.6（Sunburst、Flare）：quality 额外支持 xhigh/max，支持自定义尺寸，支持 markup 标注层编辑；
+// - gpt-image-2.6：额外支持 complexity（low/medium/high，省略时模型默认 high）、GIF 动图与 SVG 矢量输出
+//   （文档只对 2.6 声明 GIF/SVG，2.5 不提供）；
 // - gpt-image-1.5：仅标准尺寸，quality 至 high；
 // - gpt-image-1 已于 2026-10-23 下线，不再提供给创作台。
 // 后端网关对这些字段只透传，不做取值校验，因此前端必须按模型收敛可选项，避免把上游必然拒绝的组合发出去。
@@ -16,6 +17,9 @@ export interface WebConsoleImageModelCapabilities {
   customSize: boolean
   complexity: boolean
   transparentBackground: boolean
+  gifOutput: boolean
+  svgOutput: boolean
+  markup: boolean
 }
 
 // 与通用 Select 组件的选项结构兼容（含索引签名），但不反向依赖组件模块。
@@ -38,6 +42,9 @@ const FAMILY_CAPABILITIES: Record<WebConsoleImageModelFamily, WebConsoleImageMod
     complexity: true,
     // 官方文档未声明 2.6 的透明背景支持，保守不提供。
     transparentBackground: false,
+    gifOutput: true,
+    svgOutput: true,
+    markup: true,
   },
   'gpt-image-2.5': {
     family: 'gpt-image-2.5',
@@ -45,6 +52,9 @@ const FAMILY_CAPABILITIES: Record<WebConsoleImageModelFamily, WebConsoleImageMod
     customSize: true,
     complexity: false,
     transparentBackground: true,
+    gifOutput: false,
+    svgOutput: false,
+    markup: true,
   },
   'gpt-image-2': {
     family: 'gpt-image-2',
@@ -52,6 +62,9 @@ const FAMILY_CAPABILITIES: Record<WebConsoleImageModelFamily, WebConsoleImageMod
     customSize: true,
     complexity: false,
     transparentBackground: true,
+    gifOutput: false,
+    svgOutput: false,
+    markup: false,
   },
   'gpt-image-1.5': {
     family: 'gpt-image-1.5',
@@ -59,6 +72,9 @@ const FAMILY_CAPABILITIES: Record<WebConsoleImageModelFamily, WebConsoleImageMod
     customSize: false,
     complexity: false,
     transparentBackground: true,
+    gifOutput: false,
+    svgOutput: false,
+    markup: false,
   },
 }
 
@@ -237,19 +253,100 @@ export function resolveWebConsoleImageSize(model: string, options: Pick<WebConso
     : standardSizeForRatio(ratio[0], ratio[1])
 }
 
+// GIF 动图参数（官方文档）：frame_count 2–16，默认 9；frame_duration_ms 20–2000，按 10ms 取整，默认 200。
+export const WEB_CONSOLE_GIF_FRAME_COUNT = { min: 2, max: 16, default: 9 } as const
+export const WEB_CONSOLE_GIF_FRAME_DURATION_MS = { min: 20, max: 2000, step: 10, default: 200 } as const
+
+function clampNumber(value: unknown, min: number, max: number, fallback: number): number {
+  const parsed = typeof value === 'number' ? value : Number(String(value ?? '').trim() || Number.NaN)
+  if (!Number.isFinite(parsed)) return fallback
+  return Math.min(Math.max(parsed, min), max)
+}
+
+export function clampWebConsoleGifFrameCount(value: unknown): number {
+  const { min, max } = WEB_CONSOLE_GIF_FRAME_COUNT
+  return Math.trunc(clampNumber(value, min, max, WEB_CONSOLE_GIF_FRAME_COUNT.default))
+}
+
+export function clampWebConsoleGifFrameDuration(value: unknown): number {
+  const { min, max, step } = WEB_CONSOLE_GIF_FRAME_DURATION_MS
+  const clamped = clampNumber(value, min, max, WEB_CONSOLE_GIF_FRAME_DURATION_MS.default)
+  return Math.min(Math.max(Math.round(clamped / step) * step, min), max)
+}
+
+/** GIF 与 SVG 都不支持自定义 output_compression；PNG 是无损格式，同样不发送。 */
+export function webConsoleImageFormatSupportsCompression(outputFormat: string): boolean {
+  return !['png', 'gif', 'svg'].includes(outputFormat)
+}
+
+/**
+ * 输出格式按模型、背景与任务模式收敛：
+ * - 透明背景只能输出 PNG / WebP；
+ * - GIF、SVG 仅对声明支持的模型开放，且依赖上游账号权限，标注“可能不可用”；
+ * - 编辑端点不能产出 SVG。
+ */
+export function webConsoleImageOutputFormatOptions(
+  model: string,
+  context: { background?: string; mode?: WebConsoleImageTaskMode } = {},
+): WebConsoleSelectOption[] {
+  const capabilities = webConsoleImageModelCapabilities(model)
+  const transparent = context.background === 'transparent'
+  const options: WebConsoleSelectOption[] = [{ value: 'png', label: 'PNG' }]
+  if (!transparent) options.push({ value: 'jpeg', label: 'JPEG' })
+  options.push({ value: 'webp', label: 'WebP' })
+  if (!transparent && capabilities.gifOutput) options.push({ value: 'gif', label: 'GIF 动图（可能不可用）' })
+  if (!transparent && capabilities.svgOutput && (context.mode || 'generate') === 'generate') {
+    options.push({ value: 'svg', label: 'SVG 矢量（可能不可用）' })
+  }
+  return options
+}
+
+export interface WebConsoleImageRequestShape {
+  mode?: WebConsoleImageTaskMode
+  outputFormat: string
+  count: number
+  hasMask: boolean
+  hasMarkup: boolean
+}
+
+/**
+ * 提交前的互斥校验，返回第一条冲突的中文提示，无冲突返回空串。
+ * 网关只透传这些字段，上游拒绝时任务仍可能已排队，因此必须在前端拦截。
+ */
+export function webConsoleImageRequestConflict(model: string, request: WebConsoleImageRequestShape): string {
+  const capabilities = webConsoleImageModelCapabilities(model)
+  const edit = (request.mode || 'generate') === 'edit'
+  if (request.outputFormat === 'gif') {
+    if (!capabilities.gifOutput) return '当前模型不支持 GIF 动图输出，请切换到 GPT Image 2.6 或改用其他格式。'
+    if (request.hasMask) return 'GIF 动图不能与蒙版同时使用，请移除蒙版或改用其他格式。'
+  }
+  if (request.outputFormat === 'svg') {
+    if (!capabilities.svgOutput) return '当前模型不支持 SVG 输出，请切换到 GPT Image 2.6 或改用其他格式。'
+    if (edit) return '编辑模式不能输出 SVG，请切换到生成模式或改用其他格式。'
+    if (request.count > 1) return 'SVG 输出每次只能生成 1 张。'
+  }
+  if (request.hasMarkup) {
+    if (!edit) return '标注层只能用于编辑模式。'
+    if (!capabilities.markup) return '当前模型不支持标注层，请切换到 GPT Image 2.5 / 2.6 或移除标注层。'
+    if (request.hasMask) return '标注层不能与蒙版同时使用，请移除其中一个。'
+  }
+  return ''
+}
+
 /** 切换模型后，把当前选项收敛到新模型支持的取值，返回需要重置的字段。 */
 export function sanitizeWebConsoleImageOptionsForModel(
   model: string,
-  options: { size: string; quality: string; background: string; complexity: string; outputFormat: string },
+  options: { size: string; quality: string; background: string; complexity: string; outputFormat: string; mode?: WebConsoleImageTaskMode },
 ): { size: string; quality: string; background: string; complexity: string; outputFormat: string } {
   const has = (list: WebConsoleSelectOption[], value: string) => list.some((item) => item.value === value)
   const background = has(webConsoleImageBackgroundOptions(model), options.background) ? options.background : ''
+  const formats = webConsoleImageOutputFormatOptions(model, { background, mode: options.mode })
   return {
     size: has(webConsoleImageSizeOptions(model), options.size) ? options.size : '',
     quality: has(webConsoleImageQualityOptions(model), options.quality) ? options.quality : '',
     background,
     complexity: webConsoleImageModelCapabilities(model).complexity ? options.complexity : '',
-    // 透明背景只能输出 PNG / WebP。
-    outputFormat: background === 'transparent' && options.outputFormat === 'jpeg' ? 'png' : options.outputFormat,
+    // 新模型或新背景不支持的格式（透明背景下的 JPEG、非 2.6 的 GIF/SVG、编辑模式下的 SVG）回落为 PNG。
+    outputFormat: has(formats, options.outputFormat) ? options.outputFormat : 'png',
   }
 }

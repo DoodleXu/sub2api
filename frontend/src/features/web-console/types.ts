@@ -18,6 +18,9 @@ export interface WebConsoleImageOptions {
   ratio?: string
   outputCompression?: number | null
   inputFidelity?: string
+  // 仅 outputFormat === 'gif' 时有效。
+  frameCount?: number | null
+  frameDurationMs?: number | null
 }
 
 export interface WebConsoleImage {
@@ -60,4 +63,6 @@ export interface WebConsoleImageRequest {
   options: WebConsoleImageOptions
   referenceImages?: WebConsoleImageReference[]
   maskImage?: WebConsoleImageReference | null
+  // markup 标注层：透明 PNG，作用于第一张参考图，不能与 maskImage 同时使用。
+  markupImage?: WebConsoleImageReference | null
 }

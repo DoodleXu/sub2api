@@ -1044,6 +1044,7 @@ git diff --name-status refs/tags/upstream/v0.2.25^{}..HEAD
 - 图片引用、蒙版和生成结果写入浏览器 Cache Storage；对象存储 CORS 阻止读取图片字节时，生成结果降级为预签名直链展示，但缓存、下载和复用为编辑参考图仍需桶允许前端来源的 `GET`/`HEAD`；删除会话只清理本地会话及其浏览器图片缓存，不再创建或删除 fork 自建后端任务/归档记录。
 - 2026-11-29 起，创作台模型与参数改由 `imageModels.ts` 能力目录统一维护：提供 `gpt-image-2.6-sunburst`、`gpt-image-2.6-flare`、`gpt-image-2.5-sunburst`、`gpt-image-2.5-flare`、`gpt-image-2`、`gpt-image-1.5`，移除已于 2026-10-23 下线的 `gpt-image-1`；默认模型仍为 `gpt-image-2`，不因升级静默切换用户成本。模型列表用所选 Key 调 `/v1/models` 收敛（已应用分组白名单，日期快照按族识别），拿不到或无已知图片模型时回退完整目录。质量档位按模型提供（2.5/2.6 额外 `xhigh`/`max`，各模型均有 `auto`）；2.6 额外提供 `complexity`（low/medium/high，省略时模型默认 high），其他模型不发送；透明背景仅对 1.5/2/2.5 提供并强制 PNG/WebP；1.5 只给标准尺寸。比例在未选尺寸时按模型换算：自定义尺寸模型换算为精确比例且最长边不超过 2048（保持原 2K 计费档），1.5 仍映射到最接近的标准尺寸；选择显式尺寸时比例禁用。切换模型会清掉新模型不支持的取值。网关对这些字段只透传、不校验，前端收敛是唯一防线。
 - 同期修复创作台缺陷：提交阶段失败（额度不足、网络错误等）的助手消息标记为失败并可重新生成，加载时把遗留的“无任务 ID 却处于进行中”消息转为失败态；删除或超出 50 个上限被淘汰的会话在组件生命周期内记为已丢弃，在途轮询醒来不再把会话写回列表，并同步释放 blob URL 与 Cache Storage；处理中轮询只在状态变化时落盘；重新生成绑定消息所属会话并清理旧结果缓存；输入法组合输入时回车不提交；压缩率允许 0；参考图限制 PNG/JPEG/WebP 且最多 8 张（含“用作参考图”入口）；蒙版必须是带透明通道的 PNG，且与 PNG 首图尺寸不一致时阻止提交；下载以实际 MIME 决定扩展名、延迟 revoke，跨域直链在新标签打开而不是把当前页导航走；预览改为 `object-contain` 不裁切非方图；轮询达到上限后提示刷新继续；`localStorage` 写满时给出提示而不中断流程；端点、Key、模型选择记入本地偏好。
+- 2026-11-29 起，创作台接入 GPT Image 2.5/2.6 原生输出能力，能力标记同样维护在 `imageModels.ts`（`gifOutput`/`svgOutput`/`markup`）。按官方文档，GIF 动图与 SVG 矢量只对 2.6 Sunburst/Flare 开放（文档未对 2.5 声明，不提供），markup 标注层对 2.5/2.6 开放。GIF：生成与编辑均可，提供帧数（`frame_count` 2–16，默认 9）与每帧时长（`frame_duration_ms` 20–2000ms，按 10ms 取整，默认 200），这两个字段只随 GIF 发送；不发送 `output_compression`，不能与蒙版同用。SVG：仅生成模式可选，张数锁定为 1（请求层也强制 `n=1`），不发送 `output_compression`；切到编辑模式自动回落 PNG。markup：编辑时单独上传透明 PNG，以 multipart `markup` 字段提交，作用于第一张参考图；上传时校验带透明通道，提交时校验与 PNG 首图尺寸一致，与蒙版在上传和提交两处互斥；标注层同参考图/蒙版一样写入 Cache Storage 并在本地会话只保存缓存键，刷新后重新生成时缓存丢失会报错而不是静默降级为无标注编辑。格式选项按模型、背景（透明背景排除 JPEG/GIF/SVG）与任务模式收敛，切换模型或模式时不可用的格式回落 PNG。互斥规则集中在 `webConsoleImageRequestConflict`，界面提交前和 `asyncImageTasks.create` 发请求前各校验一次。GIF/SVG 依赖上游账号权限，选项与选中后的提示都标注“可能不可用”；上游也可能按 PNG 返回，下载扩展名以实际 MIME 为准。后端可透传的 `svg` 作者选项对象（作者模型与推理强度）官方文档未说明，创作台暂不提供。
 
 关键代码：
 
@@ -1078,6 +1079,7 @@ git diff --name-status refs/tags/upstream/v0.2.25^{}..HEAD
 - 上游若改异步任务错误契约或轮询实现，必须保留“确定性 4xx 终止、临时错误有限重试、组件卸载主动取消”三条边界，不能恢复无差别重试或跨路由存活的后台轮询。
 - 上游若调整公共设置加载或路由守卫，要确认 Web Console 开关仍在刷新后生效。
 - 上游若新增/下线图片模型或改变 `quality`、`complexity`、`background`、尺寸约束，要同步更新 `imageModels.ts` 能力目录及其测试；后端 `openai_images_direct.go` 的直调模型白名单与 `pkg/openai/constants.go` 模型目录也要与前端目录一致。
+- 上游若调整 GIF/SVG/markup 的模型范围或约束（帧数/时长区间、SVG 的 `n`、markup 与 mask 互斥、编辑端点能否出 SVG），要同步更新 `imageModels.ts` 的能力标记、`webConsoleImageRequestConflict` 与帧参数区间，并核对后端 `openai_images.go` 的解析与校验是否一致。
 
 ### 6. 生图管理
 

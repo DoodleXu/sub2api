@@ -1,5 +1,12 @@
 import type { WebConsoleImageOptions, WebConsoleImageReference, WebConsoleImageTaskMode } from '@/features/web-console/types'
-import { resolveWebConsoleImageSize, webConsoleImageModelCapabilities } from '@/features/web-console/imageModels'
+import {
+  clampWebConsoleGifFrameCount,
+  clampWebConsoleGifFrameDuration,
+  resolveWebConsoleImageSize,
+  webConsoleImageFormatSupportsCompression,
+  webConsoleImageModelCapabilities,
+  webConsoleImageRequestConflict,
+} from '@/features/web-console/imageModels'
 
 export interface CreateAsyncImageTaskRequest {
   endpoint: string
@@ -10,6 +17,7 @@ export interface CreateAsyncImageTaskRequest {
   options: WebConsoleImageOptions
   reference_images?: WebConsoleImageReference[]
   mask_image?: WebConsoleImageReference | null
+  markup_image?: WebConsoleImageReference | null
 }
 
 export interface AsyncImageTaskAsset {
@@ -71,47 +79,56 @@ function dataURLFile(reference: WebConsoleImageReference, fallbackName: string):
   return new File([bytes], reference.name || fallbackName, { type: match[1] })
 }
 
-function appendOptions(form: FormData, model: string, options: WebConsoleImageOptions): void {
+// JSON 与 multipart 共用同一套字段组装，避免两条路径的取值规则漂移。
+function imageOptionFields(model: string, options: WebConsoleImageOptions, mode: WebConsoleImageTaskMode): Record<string, string | number> {
+  const capabilities = webConsoleImageModelCapabilities(model)
+  const fields: Record<string, string | number> = {}
   const size = resolveWebConsoleImageSize(model, options)
-  if (size) form.append('size', size)
-  if (options.quality) form.append('quality', options.quality)
-  if (options.complexity && webConsoleImageModelCapabilities(model).complexity) form.append('complexity', options.complexity)
-  if (options.background) form.append('background', options.background)
-  if (options.outputFormat) form.append('output_format', options.outputFormat)
-  if (options.outputCompression != null && options.outputFormat !== 'png') {
-    form.append('output_compression', String(options.outputCompression))
+  if (size) fields.size = size
+  if (options.quality) fields.quality = options.quality
+  if (options.complexity && capabilities.complexity) fields.complexity = options.complexity
+  if (options.background) fields.background = options.background
+  if (options.outputFormat) fields.output_format = options.outputFormat
+  if (options.outputCompression != null && webConsoleImageFormatSupportsCompression(options.outputFormat)) {
+    fields.output_compression = options.outputCompression
   }
-  if (options.inputFidelity) form.append('input_fidelity', options.inputFidelity)
-  form.append('n', String(Math.min(Math.max(Math.trunc(options.count || 1), 1), 4)))
+  // frame_count / frame_duration_ms 只能配合 GIF 输出，其他格式一律不发。
+  if (options.outputFormat === 'gif' && capabilities.gifOutput) {
+    if (options.frameCount != null) fields.frame_count = clampWebConsoleGifFrameCount(options.frameCount)
+    if (options.frameDurationMs != null) fields.frame_duration_ms = clampWebConsoleGifFrameDuration(options.frameDurationMs)
+  }
+  if (mode === 'edit' && options.inputFidelity) fields.input_fidelity = options.inputFidelity
+  // SVG 要求 n=1。
+  fields.n = options.outputFormat === 'svg' ? 1 : Math.min(Math.max(Math.trunc(options.count || 1), 1), 4)
+  return fields
 }
 
 export async function create(request: CreateAsyncImageTaskRequest): Promise<{ task: AsyncImageTask }> {
   const headers = { Authorization: `Bearer ${request.api_key}` }
+  const mode = request.mode || 'generate'
+  const conflict = webConsoleImageRequestConflict(request.model, {
+    mode,
+    outputFormat: request.options.outputFormat,
+    count: request.options.count,
+    hasMask: mode === 'edit' && Boolean(request.mask_image),
+    hasMarkup: Boolean(request.markup_image),
+  })
+  if (conflict) throw new Error(conflict)
+  const fields = imageOptionFields(request.model, request.options, mode)
   let response: Response
-  if ((request.mode || 'generate') === 'edit') {
+  if (mode === 'edit') {
     const references = request.reference_images || []
     if (references.length === 0) throw new Error('编辑模式需要至少一张参考图。')
     const form = new FormData()
     form.append('model', request.model)
     form.append('prompt', request.prompt)
-    appendOptions(form, request.model, request.options)
+    for (const [key, value] of Object.entries(fields)) form.append(key, String(value))
     references.forEach((reference, index) => form.append('image', dataURLFile(reference, `reference-${index}.png`)))
     if (request.mask_image) form.append('mask', dataURLFile(request.mask_image, 'mask.png'))
+    if (request.markup_image) form.append('markup', dataURLFile(request.markup_image, 'markup.png'))
     response = await fetch(endpointURL(request.endpoint, '/images/edits/async'), { method: 'POST', headers, body: form })
   } else {
-    const options = request.options
-    const payload: Record<string, unknown> = {
-      model: request.model,
-      prompt: request.prompt,
-      n: Math.min(Math.max(Math.trunc(options.count || 1), 1), 4),
-    }
-    const size = resolveWebConsoleImageSize(request.model, options)
-    if (size) payload.size = size
-    if (options.quality) payload.quality = options.quality
-    if (options.complexity && webConsoleImageModelCapabilities(request.model).complexity) payload.complexity = options.complexity
-    if (options.background) payload.background = options.background
-    if (options.outputFormat) payload.output_format = options.outputFormat
-    if (options.outputCompression != null && options.outputFormat !== 'png') payload.output_compression = options.outputCompression
+    const payload: Record<string, unknown> = { model: request.model, prompt: request.prompt, ...fields }
     response = await fetch(endpointURL(request.endpoint, '/images/generations/async'), {
       method: 'POST',
       headers: { ...headers, 'Content-Type': 'application/json' },
