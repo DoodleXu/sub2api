@@ -6397,6 +6397,8 @@ export default {
           defaultEndpointHint: '用户进入创作台时默认选中的端点，仍可在页面内手动切换。',
           primaryEndpoint: '主端点',
           currentEndpoint: '当前保存值 - {endpoint}',
+          apiKeyExposureWarning: '创作台会把用户选中的完整 API Key 发送到所选端点。“自定义端点”中的 OpenAI 兼容地址都会出现在创作台端点列表里，请只填写你自己控制的网关，不要填写第三方服务。',
+          externalEndpointHosts: '当前会收到用户 API Key 的站外主机：{hosts}',
         },
         dailyCheckin: {
           title: '签到',

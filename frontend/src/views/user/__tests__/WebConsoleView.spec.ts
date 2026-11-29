@@ -21,7 +21,8 @@ const appStore = vi.hoisted(() => ({
   fetchPublicSettings: fetchPublicSettingsMock,
 }))
 
-vi.mock('@/features/web-console/utils', () => ({
+vi.mock('@/features/web-console/utils', async (importOriginal) => ({
+  webConsoleExternalEndpointHost: (await importOriginal<typeof import('@/features/web-console/utils')>()).webConsoleExternalEndpointHost,
   isWebConsoleOpenAICompatibleEndpoint: (endpoint: string) => {
     const path = new URL(endpoint, 'https://app.example.com').pathname.replace(/\/+$/, '').toLowerCase()
     return !(path.endsWith('/v1beta') || path.includes('/v1beta/') || path.endsWith('/antigravity/v1') || path.includes('/antigravity/v1/'))
@@ -417,6 +418,7 @@ describe('WebConsoleView', () => {
     await flushPromises()
 
     expect(wrapper.get('button[aria-label="API 端点"]').text()).toContain('备用线路')
+    expect(wrapper.get('[data-testid="external-endpoint-warning"]').text()).toContain('backup.example.com')
     await wrapper.get('textarea').setValue('画一张海报')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
@@ -446,6 +448,7 @@ describe('WebConsoleView', () => {
     await flushPromises()
 
     expect(wrapper.text()).not.toContain('Images 原生接口')
+    expect(wrapper.find('[data-testid="external-endpoint-warning"]').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('响应模式')
     await wrapper.get('textarea').setValue('画一只猫')
     await wrapper.get('form').trigger('submit')

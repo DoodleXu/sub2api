@@ -72,6 +72,9 @@
                   aria-label="API 端点"
                   class="web-console-control"
                 />
+                <p v-if="externalEndpointHost" class="mt-1 text-xs text-amber-600 dark:text-amber-400" data-testid="external-endpoint-warning">
+                  该端点不在本站（{{ externalEndpointHost }}），提交和查询时会把所选 API Key 发送给它。
+                </p>
               </label>
               <label class="block">
                 <span class="input-label">API Key / 额度</span>
@@ -342,7 +345,7 @@ import {
   titleFromPrompt,
   webConsoleSessionsBeyondLimit,
 } from '@/features/web-console/storage'
-import { isWebConsoleOpenAICompatibleEndpoint, webConsoleErrorMessage } from '@/features/web-console/utils'
+import { isWebConsoleOpenAICompatibleEndpoint, webConsoleErrorMessage, webConsoleExternalEndpointHost } from '@/features/web-console/utils'
 import {
   DEFAULT_WEB_CONSOLE_IMAGE_MODEL,
   WEB_CONSOLE_IMAGE_RATIOS,
@@ -444,6 +447,11 @@ const endpointOptions = computed<EndpointOption[]>(() => {
   }
   return items
 })
+
+const externalEndpointHost = computed(() => webConsoleExternalEndpointHost(
+  requestEndpoint(selectedEndpoint.value),
+  [publicSettings.value?.api_base_url],
+))
 
 function normalizedEndpoint(endpoint: string): string {
   return endpoint.trim().replace(/\/+$/, '')

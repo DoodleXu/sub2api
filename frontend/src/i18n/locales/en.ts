@@ -6233,6 +6233,8 @@ export default {
           defaultEndpointHint: 'Preselects this endpoint in the Creation Studio. Users can still switch endpoints inside the page.',
           primaryEndpoint: 'Primary endpoint',
           currentEndpoint: 'Current saved value - {endpoint}',
+          apiKeyExposureWarning: "The Creation Studio sends the user's full API key to the selected endpoint. Every OpenAI-compatible address under Custom endpoints appears in its endpoint list, so only add gateways you control, never third-party services.",
+          externalEndpointHosts: 'Off-site hosts that will receive user API keys: {hosts}',
         },
         dailyCheckin: {
           title: 'Daily Check-in',
