@@ -525,12 +525,12 @@ func TestAsyncImageHandlerCleansPendingObjectWhenFailureWinsAfterCompletionTimeo
 func TestAsyncImageHandlerSubmitResolvesCompositePlatform(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	cases := []struct {
-		name         string
+		name          string
 		groupPlatform string
-		model        string
-		decision     *service.CompositeRouteDecision
-		wantStatus   int
-		wantPlatform string
+		model         string
+		decision      *service.CompositeRouteDecision
+		wantStatus    int
+		wantPlatform  string
 	}{
 		{name: "builtin_openai", groupPlatform: service.PlatformComposite, model: "gpt-image-1", wantStatus: http.StatusAccepted, wantPlatform: service.PlatformOpenAI},
 		{name: "explicit_route_grok", groupPlatform: service.PlatformComposite, model: "grok-imagine-image", decision: &service.CompositeRouteDecision{Matched: true, PublicModel: "all/image", TargetPlatform: service.PlatformGrok, UpstreamModel: "grok-imagine-image"}, wantStatus: http.StatusAccepted, wantPlatform: service.PlatformGrok},
