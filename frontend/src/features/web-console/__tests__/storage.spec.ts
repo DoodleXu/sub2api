@@ -109,12 +109,18 @@ describe('web console storage', () => {
   })
 
   it('本地存储写入失败时返回 false 而不是抛出异常', () => {
-    const setItem = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+    // 直接替换全局 localStorage：CI 的 Node 24 下 spyOn 实例方法拦截不到 jsdom 的写入。
+    const setItem = vi.fn(() => {
       throw new DOMException('quota', 'QuotaExceededError')
     })
-    expect(saveWebConsoleSessions([imageSession()])).toBe(false)
-    expect(() => saveWebConsolePreferences({ model: 'gpt-image-2' })).not.toThrow()
-    setItem.mockRestore()
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem, removeItem: vi.fn(), clear: vi.fn() })
+    try {
+      expect(saveWebConsoleSessions([imageSession()])).toBe(false)
+      expect(() => saveWebConsolePreferences({ model: 'gpt-image-2' })).not.toThrow()
+      expect(setItem).toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
     expect(saveWebConsoleSessions([imageSession()])).toBe(true)
   })
 
