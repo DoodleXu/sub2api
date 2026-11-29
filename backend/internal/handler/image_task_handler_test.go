@@ -521,3 +521,95 @@ func TestAsyncImageHandlerCleansPendingObjectWhenFailureWinsAfterCompletionTimeo
 	require.Equal(t, storage.saved, storage.deleted)
 	require.Empty(t, store.task.PendingObjectKeys)
 }
+
+func TestAsyncImageHandlerSubmitResolvesCompositePlatform(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	cases := []struct {
+		name         string
+		groupPlatform string
+		model        string
+		decision     *service.CompositeRouteDecision
+		wantStatus   int
+		wantPlatform string
+	}{
+		{name: "builtin_openai", groupPlatform: service.PlatformComposite, model: "gpt-image-1", wantStatus: http.StatusAccepted, wantPlatform: service.PlatformOpenAI},
+		{name: "explicit_route_grok", groupPlatform: service.PlatformComposite, model: "grok-imagine-image", decision: &service.CompositeRouteDecision{Matched: true, PublicModel: "all/image", TargetPlatform: service.PlatformGrok, UpstreamModel: "grok-imagine-image"}, wantStatus: http.StatusAccepted, wantPlatform: service.PlatformGrok},
+		{name: "explicit_route_overrides_body_detection", groupPlatform: service.PlatformComposite, model: "gpt-image-1", decision: &service.CompositeRouteDecision{Matched: true, PublicModel: "gpt-image-1", TargetPlatform: service.PlatformGrok, UpstreamModel: "gpt-image-1"}, wantStatus: http.StatusAccepted, wantPlatform: service.PlatformGrok},
+		{name: "unresolved_model", groupPlatform: service.PlatformComposite, model: "public-image", wantStatus: http.StatusBadRequest},
+		{name: "resolved_without_images_api", groupPlatform: service.PlatformComposite, model: "claude-sonnet-4-6", wantStatus: http.StatusBadRequest},
+		{name: "non_composite_unsupported_platform", groupPlatform: service.PlatformAnthropic, model: "gpt-image-1", wantStatus: http.StatusNotFound},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			store := &asyncImageMemoryStore{tasks: make(map[string]*service.ImageTaskRecord)}
+			tasks := service.NewImageTaskServiceWithUploader(store, nil, time.Hour, time.Minute)
+			type executed struct{ platform, resolved string }
+			ran := make(chan executed, 1)
+			h := &AsyncImageHandler{tasks: tasks, admission: newAsyncImageAdmission(4, 4)}
+			h.execute = func(platform string, c *gin.Context) {
+				resolved, _ := service.ResolvedTargetPlatformFromContext(c.Request.Context())
+				ran <- executed{platform: platform, resolved: resolved}
+				c.JSON(http.StatusOK, gin.H{"created": 1, "data": []gin.H{{"url": "https://example.test/out.png"}}})
+			}
+
+			router := gin.New()
+			router.Use(func(c *gin.Context) {
+				groupID := int64(11)
+				c.Set(string(middleware2.ContextKeyAPIKey), &service.APIKey{
+					ID: 21, UserID: 31, GroupID: &groupID,
+					Group: &service.Group{ID: groupID, Platform: tc.groupPlatform, AllowImageGeneration: true},
+				})
+				if tc.decision != nil {
+					// Mirrors compositeTargetPlatformMiddleware for an explicit route.
+					c.Request = c.Request.WithContext(service.WithCompositeRouteDecision(c.Request.Context(), *tc.decision))
+				}
+				c.Next()
+			})
+			router.POST("/v1/images/generations/async", h.Submit)
+			router.GET("/v1/images/tasks/:task_id", h.Get)
+
+			req := httptest.NewRequest(http.MethodPost, "/v1/images/generations/async", strings.NewReader(`{"model":"`+tc.model+`","prompt":"cat"}`))
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, req)
+			require.Equal(t, tc.wantStatus, w.Code, w.Body.String())
+
+			if tc.wantStatus != http.StatusAccepted {
+				store.mu.RLock()
+				require.Empty(t, store.tasks, "rejected submissions must not create tasks")
+				store.mu.RUnlock()
+				select {
+				case got := <-ran:
+					t.Fatalf("rejected submission must not execute, got %+v", got)
+				default:
+				}
+				if tc.wantStatus == http.StatusBadRequest {
+					require.Contains(t, w.Body.String(), "invalid_request_error")
+				}
+				return
+			}
+
+			var accepted struct {
+				ID      string `json:"id"`
+				PollURL string `json:"poll_url"`
+			}
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &accepted))
+			select {
+			case got := <-ran:
+				require.Equal(t, tc.wantPlatform, got.platform, "executor must receive the concrete provider")
+				require.Equal(t, tc.wantPlatform, got.resolved, "background request must keep the composite route decision")
+			case <-time.After(time.Second):
+				t.Fatal("task did not execute")
+			}
+			record, err := store.Get(context.Background(), accepted.ID)
+			require.NoError(t, err)
+			require.Equal(t, tc.wantPlatform, record.Platform, "task metadata must record the concrete provider, not composite")
+
+			require.Eventually(t, func() bool {
+				pollWriter := httptest.NewRecorder()
+				router.ServeHTTP(pollWriter, httptest.NewRequest(http.MethodGet, accepted.PollURL, nil))
+				return pollWriter.Code == http.StatusOK && strings.Contains(pollWriter.Body.String(), "https://example.test/out.png")
+			}, time.Second, 10*time.Millisecond)
+		})
+	}
+}

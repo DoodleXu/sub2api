@@ -1042,6 +1042,7 @@ git diff --name-status refs/tags/upstream/v0.2.25^{}..HEAD
 - 生图模式只使用上游异步 Images 契约：浏览器以用户选中的 API Key 请求 `/v1/images/generations/async` 或 `/v1/images/edits/async`，再用同一 Key 轮询 `/v1/images/tasks/{task_id}`。
 - 2026-08-02 起，创作台轮询保留 HTTP 状态与上游错误码，只对网络故障、5xx、408/425/429 等可恢复错误继续重试；任务 404、鉴权失败等确定性 4xx 会立即停止、标记本地消息失败并清除失效任务引用。离开 `/console` 时通过 `AbortController` 取消全部在途任务查询和等待定时器，避免旧组件在后台继续轮询、重新进入后叠加重复请求。
 - 图片引用、蒙版和生成结果写入浏览器 Cache Storage；对象存储 CORS 阻止读取图片字节时，生成结果降级为预签名直链展示，但缓存、下载和复用为编辑参考图仍需桶允许前端来源的 `GET`/`HEAD`；删除会话只清理本地会话，不再创建或删除 fork 自建后端任务/归档记录。
+- 2026-11-29 起，异步 Images 提交入口 `AsyncImageHandler.Submit` 支持复合分组（composite）Key：先按合成路由决策（显式路由优先，缺省回退内置模型识别）解析出具体平台，只接受解析到 openai/grok 的请求；校验、内容审计、任务元数据 `platform` 与后台执行都使用解析后的平台，与同步 Images 路由一致。模型无法解析或解析到不支持 Images 的平台时返回 400，非复合分组的平台门禁（非 openai/grok 返回 404）不变。轮询按任务归属读取，不受平台影响。创作台前端暂仍只列出 openai 分组 Key，放开 composite 作为后续前端改动。
 
 关键代码：
 
@@ -1049,6 +1050,7 @@ git diff --name-status refs/tags/upstream/v0.2.25^{}..HEAD
 - `frontend/src/features/web-console/utils.ts`
 - `frontend/src/features/web-console/storage.ts`
 - `frontend/src/api/asyncImageTasks.ts`
+- `backend/internal/handler/image_task_handler.go`
 - `backend/internal/server/routes/user.go`
 - `frontend/src/router/index.ts`
 - `frontend/src/utils/featureFlags.ts`
@@ -1073,6 +1075,7 @@ git diff --name-status refs/tags/upstream/v0.2.25^{}..HEAD
 - 上游若更新异步 Images 路由或任务结果格式，要同步检查 `utils.ts`、`asyncImageTasks.ts` 与创作台轮询逻辑的请求/响应兼容。
 - 上游若改异步任务错误契约或轮询实现，必须保留“确定性 4xx 终止、临时错误有限重试、组件卸载主动取消”三条边界，不能恢复无差别重试或跨路由存活的后台轮询。
 - 上游若调整公共设置加载或路由守卫，要确认 Web Console 开关仍在刷新后生效。
+- 上游若改写 `image_task_handler.go` 的平台门禁，必须保留复合分组按解析后平台提交的逻辑（`resolveAsyncImageCompositePlatform`），并以 `TestAsyncImageHandlerSubmitResolvesCompositePlatform` 回归。
 
 ### 6. 生图管理
 
