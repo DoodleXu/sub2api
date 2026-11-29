@@ -262,7 +262,7 @@ describe('WebConsoleView', () => {
     expect(wrapper.findAll('button').some((button) => button.text() === '发送')).toBe(false)
   })
 
-  it('只展示 OpenAI-compatible 端点和 OpenAI 分组 API Key', async () => {
+  it('只展示 OpenAI-compatible 端点和 OpenAI / 复合分组 API Key', async () => {
     appStore.cachedPublicSettings = {
       api_base_url: 'https://api.example.com',
       custom_endpoints: [
@@ -307,11 +307,31 @@ describe('WebConsoleView', () => {
             subscription_type: 'balance',
           },
         },
+        {
+          id: 3,
+          name: 'Composite Key',
+          key: 'sk-composite',
+          status: 'active',
+          quota: 10,
+          quota_used: 0,
+          group: {
+            name: '复合组',
+            platform: 'composite',
+            subscription_type: 'subscription',
+          },
+        },
       ],
     })
 
     const wrapper = mount(WebConsoleView)
     await flushPromises()
+
+    await openSelect(wrapper, 'API Key / 额度')
+    const keyOptions = selectOptionTexts().join('\n')
+    expect(keyOptions).toContain('OpenAI Key')
+    expect(keyOptions).toContain('Composite Key')
+    expect(keyOptions).not.toContain('Anthropic Key')
+    await wrapper.get('button[aria-label="API Key / 额度"]').trigger('click')
 
     await openSelect(wrapper, 'API 端点')
     const endpointOptions = selectOptionTexts().join('\n')
@@ -330,7 +350,50 @@ describe('WebConsoleView', () => {
     await wrapper.get('button[aria-label="模型"]').trigger('click')
   })
 
-  it('没有 OpenAI 分组 API Key 时展示明确提示且不发起生图请求', async () => {
+  it('复合分组 API Key 可以直接提交生图任务', async () => {
+    keysListMock.mockResolvedValue({
+      items: [{
+        id: 5,
+        name: 'Composite Key',
+        key: 'sk-composite',
+        status: 'active',
+        quota: 10,
+        quota_used: 0,
+        group: {
+          name: '复合组',
+          platform: 'composite',
+          subscription_type: 'subscription',
+        },
+      }],
+    })
+    createImageTaskMock.mockResolvedValue({
+      task: {
+        id: 'imgtask_composite',
+        task_id: 'imgtask_composite',
+        status: 'processing',
+      },
+    })
+
+    const wrapper = mount(WebConsoleView)
+    await flushPromises()
+
+    const keySelect = wrapper.get('button[aria-label="API Key / 额度"]')
+    expect(keySelect.text()).toContain('Composite Key')
+    expect(wrapper.text()).not.toContain('当前端点仅支持')
+
+    await wrapper.get('textarea').setValue('画一只猫')
+    expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeUndefined()
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(createImageTaskMock).toHaveBeenCalledTimes(1)
+    expect(createImageTaskMock).toHaveBeenCalledWith(expect.objectContaining({
+      api_key: 'sk-composite',
+      model: 'gpt-image-2',
+    }))
+  })
+
+  it('没有 OpenAI / 复合分组 API Key 时展示明确提示且不发起生图请求', async () => {
     appStore.cachedPublicSettings = {
       api_base_url: 'https://api.example.com',
       custom_endpoints: [],
@@ -357,14 +420,14 @@ describe('WebConsoleView', () => {
 
     const keySelect = wrapper.get('button[aria-label="API Key / 额度"]')
     expect(keySelect.text()).toContain('当前端点无可用 API Key')
-    expect(wrapper.text()).toContain('当前端点仅支持 OpenAI 分组的 API Key')
+    expect(wrapper.text()).toContain('当前端点仅支持 OpenAI / 复合 分组的 API Key')
     expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined()
 
     await wrapper.get('textarea').setValue('你好')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
 
-    expect(wrapper.text()).toContain('当前端点仅支持 OpenAI 分组的 API Key')
+    expect(wrapper.text()).toContain('当前端点仅支持 OpenAI / 复合 分组的 API Key')
     expect(createImageTaskMock).not.toHaveBeenCalled()
   })
 
