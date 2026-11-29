@@ -554,13 +554,16 @@ function isAbsoluteHttpEndpoint(endpoint: string): boolean {
   }
 }
 
+// Composite group Keys are accepted too: the async Images submit endpoint
+// resolves them to the concrete openai/grok provider by model route.
 function compatiblePlatformsForEndpoint(endpoint: string): string[] {
-  return isWebConsoleOpenAICompatibleEndpoint(endpoint) ? ['openai'] : []
+  return isWebConsoleOpenAICompatibleEndpoint(endpoint) ? ['openai', 'composite'] : []
 }
 
 function platformLabel(platform: string): string {
   const labels: Record<string, string> = {
     openai: 'OpenAI',
+    composite: '复合',
     anthropic: 'Anthropic',
     gemini: 'Gemini',
     antigravity: 'Antigravity',
