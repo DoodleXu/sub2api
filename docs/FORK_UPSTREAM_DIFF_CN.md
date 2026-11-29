@@ -1,5 +1,14 @@
 # Fork 与上游功能差异维护台账
 
+## 2026-11-29 发版 v0.2.43
+
+- annotated tag `v0.2.43` 指向已推送默认分支的 `949dc9a406b81495acd104bf6966fd726acd5256`（`chore: 准备发布 v0.2.43`），在 v0.2.42 之上包含 PR #6（复合分组异步生图，合并提交 `637dc440d`）和 PR #5（创作台接入 GPT Image 2.5/2.6、GIF/SVG 与标注层编辑、会话与提交缺陷修复、自定义端点 API Key 外发提示，合并提交 `8f25dc8fa`）；版本源为 `0.2.43`。
+- 精确发布提交的 [CI](https://github.com/DoodleXu/sub2api/actions/runs/46252048359)、[Security Scan](https://github.com/DoodleXu/sub2api/actions/runs/46252048373) 和 [Release](https://github.com/DoodleXu/sub2api/actions/runs/46253079410) 全部成功；推送 tag 前本地用 `tools/verify_release_tag.sh` 核验 annotated tag、发布说明非空、默认分支祖先关系与版本号，并手工确认两项检查成功；`tools/verify_release_candidate.sh` 在推送后补跑，结果通过。
+- [GitHub Release](https://github.com/DoodleXu/sub2api/releases/tag/v0.2.43) 于北京时间 2026-11-29 18:40:32 正式发布，非草稿、非预发布，且为仓库 latest，在线更新可直接获取。附件为 `checksums.txt` 和 `sub2api_0.2.43_linux_amd64.tar.gz`；安装包 SHA-256 与校验文件、GitHub asset digest 一致：`4ffa0a86fb8975f9f1c6d08bf16d99a79791d13f5c3a47db898469cd19ca587c`。
+- GHCR `ghcr.io/doodlexu/sub2api` 的 `:0.2.43`、`:0.2.43-amd64`、`:latest` 均核对为 `sha256:213475bddd52dae013bb7920cfcc26438ec5012bb1c94ba80f44ccf635dfffbf`；实际镜像为 Linux/amd64，version/revision 标签匹配发布版本与提交。
+- 下载包内二进制为 Go 1.27.4 构建的 Linux/amd64 静态 ELF，嵌入 brotli v1.2.7、klauspost/compress v1.20.2 和正确的 vcs.revision（`vcs.modified=true` 来自发布流程把前端产物放入 `backend/internal/web/dist/` 后再编译，与 v0.2.42 一致）；SHA-256 与镜像 `/app/sub2api` 一致：`219e147d6af76b68449c4fcb54ae00ef0bfac088cc265a0511964cf3fa21f89d`。隔离网络中经正常 entrypoint 运行 `-version`，报告 0.2.43 和正确提交；`pg_dump --version` / `psql --version` 均正常，为 PostgreSQL 18.7。
+- 本版无数据库迁移、无新增配置项。已有显式模型映射或分组白名单的需主动加入 2.5/2.6 模型。创作台新功能（含 GIF/SVG/markup 与复合分组 Key 生图）尚未在浏览器或真实上游中实测。本轮未更新生产服务器。
+
 ## 2026-11-27 发版 v0.2.42
 
 - annotated tag `v0.2.42` 指向已推送默认分支的 `a94ca7764f2fce6b7a18ee64a4ebc3c447fb98ca`，包含下方官方 v0.2.25 同步（PR #3，合并提交 `4e78f1417`）、合并后的 CI 修复（分组日汇总持久化时区迁移 253、账号成本测试口径、创作台蒙版用例竞态）；版本源为 `0.2.42`。
@@ -160,7 +169,7 @@
 
 本文用于记录 `DoodleXu/sub2api` fork 相对上游官方仓库 `Wei-Shaw/sub2api` 的定制功能差异，方便后续同步上游、迭代和 debug。
 
-最后更新：2026-11-27
+最后更新：2026-11-29
 
 ## 2026-10-15 发版 v0.2.36
 
