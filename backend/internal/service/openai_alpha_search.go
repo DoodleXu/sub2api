@@ -117,15 +117,7 @@ func (s *OpenAIGatewayService) forwardAlphaSearchQualityCore(ctx context.Context
 			// 被永久标记为 error；历史导入且缺少 auth_mode 标记的 at- token 也会
 			// 漏过 PAT 类型判断。这里仍允许本次请求换号，但不修改任何账号状态；
 			// 真正的凭据失效由普通 Responses 请求或 whoami 校验判定。
-			if shouldApplyOpenAIAlphaSearchAccountErrorSideEffects(resp.StatusCode, upstreamMessage, respBody) {
-				s.handleFailoverSideEffects(ctx, resp, account, respBody, upstreamModel)
-			}
-			return nil, &UpstreamFailoverError{
-				StatusCode:             resp.StatusCode,
-				ResponseBody:           respBody,
-				ResponseHeaders:        resp.Header.Clone(),
-				RetryableOnSameAccount: account.IsPoolMode() && account.IsPoolModeRetryableStatus(resp.StatusCode),
-			}
+			return nil, s.alphaSearchFailoverError(ctx, resp, account, respBody, upstreamMessage, upstreamModel)
 		}
 
 		return nil, s.handleErrorResponsePassthroughWithRulesBody(ctx, resp, c, account, body, respBody)
@@ -195,14 +187,7 @@ func (s *OpenAIGatewayService) forwardAlphaSearchViaResponsesWebSearch(
 		if s.shouldFailoverOpenAIUpstreamResponse(resp.StatusCode, upstreamMessage, respBody) {
 			resp.Body = io.NopCloser(bytes.NewReader(respBody))
 			// 仍按 alpha/search 工具请求处理：PAT 的工具链路失败不能直接永久置错。
-			if shouldApplyOpenAIAlphaSearchAccountErrorSideEffects(resp.StatusCode, upstreamMessage, respBody) {
-				s.handleFailoverSideEffects(ctx, resp, account, respBody, upstreamModel)
-			}
-			return nil, &UpstreamFailoverError{
-				StatusCode:             resp.StatusCode,
-				ResponseBody:           respBody,
-				RetryableOnSameAccount: account.IsPoolMode() && account.IsPoolModeRetryableStatus(resp.StatusCode),
-			}
+			return nil, s.alphaSearchFailoverError(ctx, resp, account, respBody, upstreamMessage, upstreamModel)
 		}
 	}
 
@@ -234,6 +219,25 @@ func (s *OpenAIGatewayService) forwardAlphaSearchViaResponsesWebSearch(
 		Duration:         time.Since(upstreamStart),
 		WebSearchCalls:   1,
 	}, nil
+}
+
+// alphaSearchFailoverError 统一 alpha/search 主路径与 PAT Responses 兜底路径的
+// failover 构造：
+//   - 仅在 shouldApplyOpenAIAlphaSearchAccountErrorSideEffects 允许时写账号状态；
+//   - 账号已被判定停用（shouldDisable）时不得在同一账号上重放，即使号池模式把该
+//     状态码配置为可重试（对齐上游 fe5e7fa40 的 !shouldDisable 门控）；
+//   - 复用 newOpenAIAccountFailoverError，使访问状态错误（workspace/account
+//     deactivated 等）关闭同账号重试并返回统一客户端文案，OAuth 瞬时 429 沿用
+//     同账号重试窗口，与 images/embeddings/WS 等 OpenAI 路径保持一致。
+//
+// 模型级冷却沿用 fork 主转发路径的 upstreamModel 口径（见 openai_gateway_forward.go）。
+func (s *OpenAIGatewayService) alphaSearchFailoverError(ctx context.Context, resp *http.Response, account *Account, respBody []byte, upstreamMessage string, upstreamModel string) *UpstreamFailoverError {
+	shouldDisable := false
+	if shouldApplyOpenAIAlphaSearchAccountErrorSideEffects(resp.StatusCode, upstreamMessage, respBody) {
+		shouldDisable = s.handleFailoverSideEffects(ctx, resp, account, respBody, upstreamModel)
+	}
+	retryableOnSameAccount := !shouldDisable && account.IsPoolMode() && account.IsPoolModeRetryableStatus(resp.StatusCode)
+	return s.newOpenAIAccountFailoverError(account, resp.StatusCode, resp.Header, respBody, upstreamMessage, shouldDisable, retryableOnSameAccount)
 }
 
 func openAIAlphaSearchSchedulingModel(account *Account, requestedModel string) string { //nolint:unused

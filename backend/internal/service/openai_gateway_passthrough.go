@@ -837,6 +837,43 @@ func openAIPassthroughClientErrorCode(account *Account, body []byte) string {
 	return inner
 }
 
+// buildOpenAIPassthroughClientErrorPayload 构造允许写给客户端的 OpenAI error 对象：
+// 仅保留标准的 type/code/param/message 四个字段，逐字段脱敏（query 凭据、账号凭据、
+// 上游主机名）并限制长度。HTTP 透传信封与 WS HTTP bridge 错误事件共用，保证两条
+// 路径对客户端暴露的错误字段与脱敏口径一致。返回值 code/message 供 compact SSE 复用。
+func buildOpenAIPassthroughClientErrorPayload(
+	account *Account,
+	body []byte,
+	fallbackType string,
+	upstreamMsg string,
+	fallbackMessage string,
+) (errorPayload gin.H, code string, message string) {
+	errType := openAIPassthroughClientErrorField(account, gjson.GetBytes(body, "error.type"))
+	if errType == "" {
+		errType = fallbackType
+	}
+	if errType == "" {
+		errType = "upstream_error"
+	}
+	errorPayload = gin.H{"type": errType}
+	code = openAIPassthroughClientErrorCode(account, body)
+	if code != "" {
+		errorPayload["code"] = code
+	}
+	if param := openAIPassthroughClientErrorField(account, gjson.GetBytes(body, "error.param")); param != "" {
+		errorPayload["param"] = param
+	}
+	message = sanitizeOpenAIPassthroughClientErrorText(account, upstreamMsg)
+	if message == "" {
+		message = fallbackMessage
+	}
+	if message == "" {
+		message = "Upstream request failed"
+	}
+	errorPayload["message"] = message
+	return errorPayload, code, message
+}
+
 // writeOpenAIPassthroughStructuredErrorEnvelope 在净化后的 OpenAI 错误信封内
 // 仅保留标准的 type/code/param/message 四个字段（不透传任意扩展字段与敏感响应头），
 // 同时兼容 compact SSE 桥接与响应头净化策略。
@@ -853,29 +890,7 @@ func writeOpenAIPassthroughStructuredErrorEnvelope(
 	if c == nil {
 		return
 	}
-	errType := openAIPassthroughClientErrorField(account, gjson.GetBytes(body, "error.type"))
-	if errType == "" {
-		errType = fallbackType
-	}
-	if errType == "" {
-		errType = "upstream_error"
-	}
-	errorPayload := gin.H{"type": errType}
-	code := openAIPassthroughClientErrorCode(account, body)
-	if code != "" {
-		errorPayload["code"] = code
-	}
-	if param := openAIPassthroughClientErrorField(account, gjson.GetBytes(body, "error.param")); param != "" {
-		errorPayload["param"] = param
-	}
-	message := sanitizeOpenAIPassthroughClientErrorText(account, upstreamMsg)
-	if message == "" {
-		message = fallbackMessage
-	}
-	if message == "" {
-		message = "Upstream request failed"
-	}
-	errorPayload["message"] = message
+	errorPayload, code, message := buildOpenAIPassthroughClientErrorPayload(account, body, fallbackType, upstreamMsg, fallbackMessage)
 
 	// compact 心跳已把响应头提交为 200 时，错误只能以 response.failed 终止事件
 	// 回传。通用桥接会把 code 固定为 upstream_error，这里直接带上结构化 code，
