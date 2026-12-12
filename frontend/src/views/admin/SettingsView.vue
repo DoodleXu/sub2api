@@ -7256,6 +7256,17 @@
                 {{ t('admin.settings.features.webConsole.defaultEndpointHint') }}
               </p>
             </div>
+
+            <div
+              v-if="form.web_console_enabled"
+              class="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-300"
+              data-testid="web-console-api-key-exposure-warning"
+            >
+              <p>{{ t('admin.settings.features.webConsole.apiKeyExposureWarning') }}</p>
+              <p v-if="webConsoleExternalEndpointHosts.length" class="mt-1 font-medium">
+                {{ t('admin.settings.features.webConsole.externalEndpointHosts', { hosts: webConsoleExternalEndpointHosts.join(', ') }) }}
+              </p>
+            </div>
           </div>
         </div>
 
@@ -9367,6 +9378,10 @@ import {
   defaultFingerprintSignalRows,
   type FingerprintSignalRow,
 } from "./codexFingerprintSignals";
+import {
+  isWebConsoleOpenAICompatibleEndpoint,
+  webConsoleExternalEndpointHost,
+} from "@/features/web-console/utils";
 
 const { t, locale } = useI18n();
 const appStore = useAppStore();
@@ -10617,6 +10632,23 @@ const form = reactive<SettingsForm>({
   affiliate_enabled: false,
   // Allow user view error requests
   allow_user_view_error_requests: false,
+});
+
+// 创作台会把用户的完整 API Key 发给所选端点；这里列出会进入创作台端点列表、且不属于本站的主机，提示管理员确认可信。
+const webConsoleExternalEndpointHosts = computed(() => {
+  const candidates = [
+    ...(Array.isArray(form.custom_endpoints) ? form.custom_endpoints : []).map(
+      (endpoint) => (endpoint && typeof endpoint === "object" ? endpoint.endpoint : ""),
+    ),
+    typeof form.web_console_default_endpoint === "string" ? form.web_console_default_endpoint : "",
+  ];
+  const hosts = new Set<string>();
+  for (const candidate of candidates) {
+    if (typeof candidate !== "string" || !isWebConsoleOpenAICompatibleEndpoint(candidate)) continue;
+    const host = webConsoleExternalEndpointHost(candidate, [form.api_base_url]);
+    if (host) hosts.add(host);
+  }
+  return Array.from(hosts);
 });
 
 const webConsoleEndpointOptions = computed(() => {

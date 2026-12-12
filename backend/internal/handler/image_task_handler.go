@@ -16,6 +16,7 @@ import (
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	pkghttputil "github.com/Wei-Shaw/sub2api/internal/pkg/httputil"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/requestmodel"
 	middleware2 "github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
@@ -166,7 +167,10 @@ func (h *AsyncImageHandler) Submit(c *gin.Context) {
 	if apiKey.Group != nil {
 		platform = apiKey.Group.Platform
 	}
-	if platform != service.PlatformOpenAI && platform != service.PlatformGrok {
+	// Composite groups are resolved to a concrete provider after the body is
+	// read; every other platform is gated here exactly as before.
+	composite := platform == service.PlatformComposite
+	if !composite && !asyncImagePlatformSupported(platform) {
 		imageTaskJSONError(c, http.StatusNotFound, "not_found_error", "Images API is not supported for this platform")
 		return
 	}
@@ -196,6 +200,16 @@ func (h *AsyncImageHandler) Submit(c *gin.Context) {
 	if asyncImageRequestStreams(c.GetHeader("Content-Type"), body) {
 		imageTaskJSONError(c, http.StatusBadRequest, "invalid_request_error", "streaming image requests cannot be submitted as asynchronous tasks")
 		return
+	}
+	if composite {
+		resolved, ok := resolveAsyncImageCompositePlatform(c, apiKey, body)
+		if !ok {
+			imageTaskJSONError(c, http.StatusBadRequest, "invalid_request_error", "Model is not supported by the Images API for composite groups")
+			return
+		}
+		// From here on validation, audit, task metadata and execution all use the
+		// concrete provider, matching the synchronous Images routes.
+		platform = resolved
 	}
 	if err := h.validateRequest(c, platform, body); err != nil {
 		imageTaskJSONError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
@@ -244,6 +258,25 @@ func (h *AsyncImageHandler) Submit(c *gin.Context) {
 		cancel()
 		releaseAdmission()
 	})
+}
+
+func asyncImagePlatformSupported(platform string) bool {
+	return platform == service.PlatformOpenAI || platform == service.PlatformGrok
+}
+
+// resolveAsyncImageCompositePlatform returns the concrete provider a composite
+// key's image request routes to. compositeTargetPlatformMiddleware has already
+// applied explicit routes and built-in detection; the body model is only a
+// fallback for requests that reached the handler without a route decision.
+// Unresolved models and providers without an Images API are rejected.
+func resolveAsyncImageCompositePlatform(c *gin.Context, apiKey *service.APIKey, body []byte) (string, bool) {
+	model := requestmodel.FromBodyForRoute(c.FullPath(), c.GetHeader("Content-Type"), body)
+	ensureCompositeTargetPlatform(c, apiKey, model)
+	platform, ok := service.ResolvedTargetPlatformFromContext(c.Request.Context())
+	if !ok || !asyncImagePlatformSupported(platform) {
+		return "", false
+	}
+	return platform, true
 }
 
 func (h *AsyncImageHandler) checkSecurityAuditBeforeSubmit(c *gin.Context, apiKey *service.APIKey, platform string, body []byte) bool {

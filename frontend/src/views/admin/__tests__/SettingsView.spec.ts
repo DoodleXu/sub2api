@@ -860,6 +860,38 @@ describe("admin SettingsView payment visible method controls", () => {
     wrapper.unmount();
   });
 
+  it("warns that the Creation Studio sends user API keys and lists only off-site OpenAI-compatible hosts", async () => {
+    getSettings.mockResolvedValueOnce({
+      ...baseSettingsResponse,
+      web_console_enabled: true,
+      api_base_url: "https://api.example.com",
+      custom_endpoints: [
+        { name: "Primary mirror", endpoint: "https://api.example.com/v1", description: "" },
+        { name: "Gemini", endpoint: "https://gemini.example.net/v1beta", description: "" },
+      ],
+    });
+    const sameOrigin = mountView();
+    await flushPromises();
+    const sameOriginWarning = sameOrigin.get('[data-testid="web-console-api-key-exposure-warning"]');
+    expect(sameOriginWarning.text()).toContain("admin.settings.features.webConsole.apiKeyExposureWarning");
+    expect(sameOriginWarning.text()).not.toContain("admin.settings.features.webConsole.externalEndpointHosts");
+    sameOrigin.unmount();
+
+    getSettings.mockResolvedValueOnce({
+      ...baseSettingsResponse,
+      web_console_enabled: true,
+      api_base_url: "https://api.example.com",
+      custom_endpoints: [
+        { name: "Backup", endpoint: "https://backup.example.net/v1", description: "" },
+      ],
+    });
+    const external = mountView();
+    await flushPromises();
+    expect(external.get('[data-testid="web-console-api-key-exposure-warning"]').text())
+      .toContain("admin.settings.features.webConsole.externalEndpointHosts");
+    external.unmount();
+  });
+
   it("loads, validates, and saves the controlled Clarity fields", async () => {
     getSettings.mockResolvedValueOnce({
       ...baseSettingsResponse,
