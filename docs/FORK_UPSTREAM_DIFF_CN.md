@@ -1,5 +1,15 @@
 # Fork 与上游功能差异维护台账
 
+## 2026-12-19 发版 v0.2.44
+
+- annotated tag `v0.2.44` 指向已推送默认分支的 `45a954262db504ee55ea1e066a0854b9d4240327`（`fix: 升级 Go 1.27.5、x/net 与前端 dompurify/vue-i18n 修复安全扫描`），在 v0.2.43 之上包含独立上游成本核算与账面毛利、邀请返利有效期展示（`ff058080c`）、版本号提交 `882575e58`、Actions 恢复后的重触发空提交 `7adacbd1e`，以及下方安全升级；版本源为 `0.2.44`。
+- 本仓库 GitHub Actions 自 2026-11-30 后一度不触发任何 workflow（含每周定时 Security Scan），由仓库所有者在 GitHub 侧恢复后，用空提交重新触发检查。
+- 精确发布提交的 [CI](https://github.com/DoodleXu/sub2api/actions/runs/50474038326)、[Security Scan](https://github.com/DoodleXu/sub2api/actions/runs/50474038417) 和 [Release](https://github.com/DoodleXu/sub2api/actions/runs/50475388430) 全部成功；推送 tag 前本地用 `tools/verify_release_tag.sh` 核验 annotated tag、发布说明非空、默认分支祖先关系与版本号。
+- [GitHub Release](https://github.com/DoodleXu/sub2api/releases/tag/v0.2.44) 于北京时间 2026-12-19 18:24:02 正式发布，非草稿、非预发布，且为仓库 latest，在线更新可直接获取。附件为 `checksums.txt` 和 `sub2api_0.2.44_linux_amd64.tar.gz`；安装包 SHA-256 与校验文件、GitHub asset digest 一致：`0544eb50bc2c1b61990e39e9858d2c47ed2d41a59a43140e13ae1ad1e9dd863b`。
+- GHCR `ghcr.io/doodlexu/sub2api` 的 `:0.2.44`、`:0.2.44-amd64`、`:latest` 均为 `sha256:1dd119d080ba47cd494c7ad2a6bb86f41580e4822661784c273cdbf69367827c`；镜像为 Linux/amd64，version/revision 标签匹配发布版本与提交。
+- 下载包内二进制为 Go 1.27.5 构建的 Linux/amd64 静态 ELF，嵌入 golang.org/x/net v0.64.0 和正确的 vcs.revision（本次 `vcs.modified=false`）；SHA-256：`4553a84428ee0350f75b7c01a42e9d1b2281edb5b4486c584994e17c376c7232`。本轮未在隔离环境运行镜像或二进制 `-version`。
+- 本版包含迁移 250/251（启动自动执行，升级前需备份数据库）；成本采集默认开启且为影子模式，升级后即开始访问 API Key 账号的上游用量接口。真实 New API 来源、跨午夜和断线恢复尚未在生产验收。本轮未更新生产服务器。
+
 ## 2026-12-19 v0.2.44 发布前安全升级
 
 - v0.2.44 首个候选 `7adacbd1e` 的 CI 通过，但 Security Scan 被新披露的可达漏洞拦下：Go 标准库 `GO-2026-7037/7038/7039/7049/7051/7052`（修复版本 go1.27.5，其中 7051/7052 同时涉及 `golang.org/x/net`，修复版本 v0.64.0）；前端 `dompurify` GHSA-hrxw-jjj6-2g2j（修复版本 3.5.0）、`vue-i18n` / `@intlify/*` GHSA-9qc3-h48f-7h96（修复版本 11.4.19）。
