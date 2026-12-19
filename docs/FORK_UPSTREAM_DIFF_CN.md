@@ -1,5 +1,11 @@
 # Fork 与上游功能差异维护台账
 
+## 2026-12-19 v0.2.44 发布前安全升级
+
+- v0.2.44 首个候选 `7adacbd1e` 的 CI 通过，但 Security Scan 被新披露的可达漏洞拦下：Go 标准库 `GO-2026-7037/7038/7039/7049/7051/7052`（修复版本 go1.27.5，其中 7051/7052 同时涉及 `golang.org/x/net`，修复版本 v0.64.0）；前端 `dompurify` GHSA-hrxw-jjj6-2g2j（修复版本 3.5.0）、`vue-i18n` / `@intlify/*` GHSA-9qc3-h48f-7h96（修复版本 11.4.19）。
+- 构建基线升级到 Go 1.27.5：`backend/go.mod`、CI（两处）、Release、Security Scan 的版本断言、三个 Dockerfile 及 README/DEV_GUIDE 一起更新；`golang.org/x/net` 升级到 v0.64.0（连带 x/crypto v0.60.0 等 x 系列小版本）。前端 `dompurify` 依赖与 pnpm override 升至 3.5.0，`vue-i18n` 与 `@intlify/message-compiler` 升至 11.4.19。同步上游时必须保留这些安全版本下限，不新增扫描豁免。
+- 本地 Go 1.27.5 下 build、vet、govulncheck（0 个可达漏洞）、后端全量 unit 通过；前端 pnpm 9 安装、审计例外校验、vue-tsc 通过，Vitest 3457 项中仅 `OpsOpenAITokenStatsCard` 一项在全量并发下超时失败，单独重跑 3 次均通过，与本次升级无关。
+
 ## 2026-12-19 上游成本核算发版前审核
 
 - 审核在途的独立上游成本核算、账号成本展示与邀请返利有效期改动，修复：全局成本设置默认改为影子模式（`shadow=true`），升级后先采集、旧估算仍为主展示，与文档的影子发布步骤一致；账号批量今日统计恢复旧字段 30 秒缓存，新核算在副本上实时附加，避免每次轮询重算；成本“今日”区间改用服务配置时区，与旧版今日统计对齐；影子模式下非 API Key 账号成本不再重复显示，今日统计单元格在影子模式下保留旧口径；倍率探测去除无用变量。
