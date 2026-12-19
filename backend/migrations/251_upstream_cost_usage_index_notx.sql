@@ -1,0 +1,1 @@
+CREATE INDEX CONCURRENTLY IF NOT EXISTS usage_cost_source_created ON usage_logs(cost_source_fingerprint,created_at) INCLUDE(actual_cost,total_cost,account_stats_cost) WHERE cost_source_fingerprint IS NOT NULL;

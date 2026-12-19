@@ -463,6 +463,9 @@ func (c *gatewayCache) SaveLiveCall(ctx context.Context, record *service.LiveCal
 		"inbound_endpoint": record.InboundEndpoint,
 		"attestation":      record.AttestationCiphertext,
 	}
+	if record.CostSourceFingerprint != nil {
+		values["cost_source_fingerprint"] = *record.CostSourceFingerprint
+	}
 	key := liveCallKey(record.CallHash)
 	pipe := c.rdb.TxPipeline()
 	pipe.HSet(ctx, key, values)
@@ -485,7 +488,12 @@ func (c *gatewayCache) GetLiveCall(ctx context.Context, callHash string) (*servi
 	}
 	createdAt := time.UnixMilli(parseInt("created_at"))
 	expiresAt := time.UnixMilli(parseInt("expires_at"))
+	var costFingerprint *string
+	if fp := values["cost_source_fingerprint"]; fp != "" {
+		costFingerprint = &fp
+	}
 	return &service.LiveCallRecord{
+		CostSourceFingerprint: costFingerprint,
 		CallID:                values["call_id"],
 		CallHash:              callHash,
 		AccountID:             parseInt("account_id"),

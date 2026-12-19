@@ -1266,6 +1266,7 @@ func (s *GatewayService) buildRecordUsageLog(
 		UserID:                   user.ID,
 		APIKeyID:                 apiKey.ID,
 		AccountID:                account.ID,
+		CostSourceFingerprint:    UpstreamCostFingerprint(account),
 		RequestID:                requestID,
 		Model:                    result.Model,
 		RequestedModel:           requestedModel,

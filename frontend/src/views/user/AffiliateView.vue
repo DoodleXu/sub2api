@@ -106,6 +106,9 @@
 
         <div class="card p-6">
           <h3 class="text-base font-semibold text-gray-900 dark:text-white">{{ t('affiliate.invitees.title') }}</h3>
+          <p class="mt-1 text-sm text-gray-500 dark:text-dark-400">
+            {{ t('affiliate.invitees.rebateDuration', { days: detail.rebate_duration_days }) }}
+          </p>
           <div v-if="detail.invitees.length === 0" class="mt-4 rounded-xl border border-dashed border-gray-300 p-6 text-center text-sm text-gray-500 dark:border-dark-700 dark:text-dark-400">
             {{ t('affiliate.invitees.empty') }}
           </div>

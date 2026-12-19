@@ -112,8 +112,8 @@
                   <span class="text-gray-400 dark:text-gray-500"> / </span>
                   <span
                     class="text-orange-500 dark:text-orange-400"
-                    :title="t('admin.dashboard.accountCost')"
-                    >${{ formatCost(stats.today_account_cost) }}</span
+                    :title="t('upstreamCost.estimate')"
+                    >{{ t('upstreamCost.estimate') }} ${{ formatCost(stats.today_account_cost) }}</span
                   >
                   <span class="text-gray-400 dark:text-gray-500"> / </span>
                   <span
@@ -121,8 +121,8 @@
                     :title="t('admin.dashboard.standard')"
                     >${{ formatCost(stats.today_cost) }}</span
                   >
-                  <span class="text-gray-400 dark:text-gray-500"> / </span>
-                  <span class="text-blue-600 dark:text-blue-400" :title="t('admin.dashboard.apiKeyProfit')">
+                  <span v-if="costSummary?.shadow" class="text-gray-400 dark:text-gray-500"> / </span>
+                  <span v-if="costSummary?.shadow" class="text-blue-600 dark:text-blue-400" :title="t('admin.dashboard.apiKeyProfit')">
                     ${{ formatCost(stats.today_api_key_profit) }} ({{ (stats.today_api_key_profit_rate * 100).toFixed(2) }}%)
                   </span>
                 </p>
@@ -152,8 +152,8 @@
                   <span class="text-gray-400 dark:text-gray-500"> / </span>
                   <span
                     class="text-orange-500 dark:text-orange-400"
-                    :title="t('admin.dashboard.accountCost')"
-                    >${{ formatCost(stats.total_account_cost) }}</span
+                    :title="t('upstreamCost.estimate')"
+                    >{{ t('upstreamCost.estimate') }} ${{ formatCost(stats.total_account_cost) }}</span
                   >
                   <span class="text-gray-400 dark:text-gray-500"> / </span>
                   <span
@@ -161,8 +161,8 @@
                     :title="t('admin.dashboard.standard')"
                     >${{ formatCost(stats.total_cost) }}</span
                   >
-                  <span class="text-gray-400 dark:text-gray-500"> / </span>
-                  <span class="text-blue-600 dark:text-blue-400" :title="t('admin.dashboard.apiKeyProfit')">
+                  <span v-if="costSummary?.shadow" class="text-gray-400 dark:text-gray-500"> / </span>
+                  <span v-if="costSummary?.shadow" class="text-blue-600 dark:text-blue-400" :title="t('admin.dashboard.apiKeyProfit')">
                     ${{ formatCost(stats.total_api_key_profit) }} ({{ (stats.total_api_key_profit_rate * 100).toFixed(2) }}%)
                   </span>
                 </p>
@@ -170,6 +170,16 @@
             </div>
           </div>
 
+          <div class="card p-4">
+            <p class="mb-2 text-sm font-medium">{{ t('upstreamCost.todayTitle') }}</p>
+            <p v-if="costSummary?.shadow" class="mb-2 text-xs text-amber-600">{{ t('upstreamCost.shadowLabel') }}</p>
+            <p v-if="costLoadFailed" role="alert" class="text-xs text-red-600">{{ t('upstreamCost.failed') }}</p>
+            <UpstreamCostSummary :report="costSummary?.today" @refreshed="loadCostSummary" />
+          </div>
+          <div class="card p-4">
+            <p class="mb-2 text-sm font-medium">{{ t('upstreamCost.newTotal') }}</p>
+            <UpstreamCostSummary :report="costSummary?.total" cumulative @refreshed="loadCostSummary" />
+          </div>
           <!-- Performance (RPM/TPM) -->
           <div class="card p-4">
             <div class="flex items-center gap-3">
@@ -301,7 +311,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { staleAccounting } from '@/utils/upstreamCost'
+import UpstreamCostSummary from '@/components/account/UpstreamCostSummary.vue'
+import { upstreamCostAPI } from '@/api/admin/upstreamCost'
+import type { UpstreamCostSummary as CostSummaryType } from '@/types/upstreamCost'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { useAppStore } from '@/stores/app'
@@ -606,9 +620,16 @@ const onDateRangeChange = (range: {
   loadChartData()
 }
 
+const costSummary = ref<CostSummaryType | null>(null)
+const costLoadFailed = ref(false)
+const loadCostSummary = async () => { try { costSummary.value = await upstreamCostAPI.summary(); costLoadFailed.value = false } catch {
+  costLoadFailed.value = true
+  if (costSummary.value) costSummary.value = { ...costSummary.value, today: staleAccounting(costSummary.value.today)!, total: staleAccounting(costSummary.value.total, false)! }
+} }
 // Load data
 const loadDashboardSnapshot = async (includeStats: boolean) => {
   const currentSeq = ++chartLoadSeq
+  if (includeStats) void loadCostSummary()
   if (includeStats && !stats.value) {
     loading.value = true
   }
@@ -719,9 +740,12 @@ const loadChartData = async () => {
   ])
 }
 
+let costRefreshTimer: ReturnType<typeof setInterval> | undefined
 onMounted(() => {
+ costRefreshTimer = setInterval(() => { if (!document.hidden) void loadCostSummary() }, 60_000)
   void loadDashboardStats()
 })
+onUnmounted(() => { if (costRefreshTimer) clearInterval(costRefreshTimer) })
 </script>
 
 <style scoped>

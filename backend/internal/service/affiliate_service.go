@@ -96,6 +96,7 @@ type AffiliateDetail struct {
 	// 优先用户自己的专属比例（aff_rebate_rate_percent），否则回退到全局比例。
 	// 用于在用户的 /affiliate 页面直观展示「分享后能拿到多少」。
 	EffectiveRebateRatePercent float64            `json:"effective_rebate_rate_percent"`
+	RebateDurationDays         int                `json:"rebate_duration_days"`
 	Invitees                   []AffiliateInvitee `json:"invitees"`
 }
 
@@ -286,6 +287,7 @@ func (s *AffiliateService) GetAffiliateDetail(ctx context.Context, userID int64)
 		AffFrozenQuota:             summary.AffFrozenQuota,
 		AffHistoryQuota:            summary.AffHistoryQuota,
 		EffectiveRebateRatePercent: s.resolveRebateRatePercent(ctx, summary),
+		RebateDurationDays:         s.settingService.GetAffiliateRebateDurationDays(ctx),
 		Invitees:                   invitees,
 	}, nil
 }

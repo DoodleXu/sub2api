@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	cost "github.com/Wei-Shaw/sub2api/internal/pkg/upstreamcost"
 	"log"
 	"log/slog"
 	"math/rand/v2"
@@ -145,11 +146,13 @@ func NewUsageCache() *UsageCache {
 // standard_cost: 标准费用（total_cost，不含倍率）
 // user_cost: 用户/API Key 口径费用（actual_cost，受分组倍率影响）
 type WindowStats struct {
-	Requests     int64   `json:"requests"`
-	Tokens       int64   `json:"tokens"`
-	Cost         float64 `json:"cost"`
-	StandardCost float64 `json:"standard_cost"`
-	UserCost     float64 `json:"user_cost"`
+	Accounting       *cost.Accounting `json:"accounting,omitempty"`
+	AccountingShadow bool             `json:"accounting_shadow,omitempty"`
+	Requests         int64            `json:"requests"`
+	Tokens           int64            `json:"tokens"`
+	Cost             float64          `json:"cost"`
+	StandardCost     float64          `json:"standard_cost"`
+	UserCost         float64          `json:"user_cost"`
 }
 
 // UsageProgress 使用量进度
@@ -1700,7 +1703,7 @@ func applySub2APIUpstreamActualCost(stats *WindowStats, account *Account) {
 		return
 	}
 	snapshot := decodeUpstreamBillingProbeSnapshot(account.Extra)
-	if snapshot == nil {
+	if snapshot == nil || snapshot.Status != UpstreamBillingProbeStatusOK || snapshot.ReceivedAt == nil || snapshot.FreshUntil == nil || !time.Now().Before(*snapshot.FreshUntil) || snapshot.ReceivedAt.Before(timezone.Today()) {
 		return
 	}
 	if actualCost, ok := upstreamBillingActualCost(snapshot.Data); ok {

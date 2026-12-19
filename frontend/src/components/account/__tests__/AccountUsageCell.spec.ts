@@ -1371,7 +1371,7 @@ describe('AccountUsageCell', () => {
 		expect(wrapper.text()).toContain('U $6.79')
 
 		const badges = wrapper.findAll('span[title]')
-		expect(badges.some(node => node.attributes('title') === 'usage.accountBilled')).toBe(true)
+		expect(badges.some(node => node.attributes('title') === 'upstreamCost.estimate')).toBe(true)
 		expect(badges.some(node => node.attributes('title') === 'usage.userBilled')).toBe(true)
   })
 
@@ -2317,5 +2317,27 @@ describe('AccountUsageCell', () => {
     expect(wrapper.text()).toContain('7d|56')
     expect(wrapper.text()).not.toContain('7d S')
     expect(wrapper.text()).not.toContain('7d F')
+  })
+})
+
+
+describe('API Key 上游财务徽章', () => {
+  it('与账号成本栏采用同区间已核对金额，不混入旧估算和全日收入', async () => {
+    const wrapper = mount(AccountUsageCell, {
+      props: {
+        account: makeAccount({ platform: 'openai', type: 'apikey', credentials: { base_url: 'https://relay.example.com' } }),
+        todayStats: { requests: 18, tokens: 100, cost: 9, standard_cost: 9, user_cost: 100,
+          accounting: { cost: '0.022131216', income: '0.08', status: 'partial' } as import('@/types/upstreamCost').UpstreamAccounting }
+      }, global: { stubs: { UsageProgressBar: true, AccountQuotaInfo: true } }
+    })
+    await flushPromises()
+    expect(wrapper.text()).toContain('A $0.022131')
+    expect(wrapper.text()).toContain('U $0.080000')
+    expect(wrapper.text()).not.toContain('A $9.00')
+    expect(wrapper.text()).not.toContain('U $100.00')
+    await wrapper.setProps({ todayStats: { requests: 18, tokens: 100, cost: 9, standard_cost: 9, user_cost: 100,
+      accounting: { cost: null, income: null, status: 'unsupported' } as import('@/types/upstreamCost').UpstreamAccounting } })
+    expect(wrapper.text()).toContain('A —')
+    expect(wrapper.text()).toContain('U —')
   })
 })

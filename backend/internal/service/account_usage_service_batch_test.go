@@ -218,7 +218,9 @@ func TestAccountUsageService_TodayStatsUsesSub2APIActualCostDirectly(t *testing.
 		ID: accountID, Platform: PlatformOpenAI, Type: AccountTypeAPIKey,
 		Extra: map[string]any{
 			UpstreamBillingProbeExtraKey: map[string]any{
-				"status": UpstreamBillingProbeStatusOK,
+				"status":      UpstreamBillingProbeStatusOK,
+				"received_at": time.Now().UTC(),
+				"fresh_until": time.Now().UTC().Add(time.Hour),
 				"data": map[string]any{
 					"source":      upstreamBillingProbeSub2APIUsageSource,
 					"actual_cost": 0.728340536,

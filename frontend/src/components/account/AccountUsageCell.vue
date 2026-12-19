@@ -603,15 +603,15 @@
             <span class="rounded bg-gray-100 px-1.5 py-0.5 dark:bg-gray-800">
               {{ formatKeyTokens }}
             </span>
-            <span class="rounded bg-gray-100 px-1.5 py-0.5 dark:bg-gray-800" :title="t('usage.accountBilled')">
-              A ${{ formatKeyCost }}
+            <span class="rounded bg-gray-100 px-1.5 py-0.5 dark:bg-gray-800" :title="t(usesUpstreamCost ? 'upstreamCost.cost' : (account.type === 'apikey' ? 'upstreamCost.estimate' : 'usage.accountBilled'))">
+              A {{ formatKeyCost === '—' ? '—' : '$' + formatKeyCost }}
             </span>
             <span
               v-if="todayStats.user_cost != null"
               class="rounded bg-gray-100 px-1.5 py-0.5 dark:bg-gray-800"
-              :title="t('usage.userBilled')"
+              :title="t(usesUpstreamCost ? 'upstreamCost.income' : 'usage.userBilled')"
             >
-              U ${{ formatKeyUserCost }}
+              U {{ formatKeyUserCost === '—' ? '—' : '$' + formatKeyUserCost }}
             </span>
           </div>
         </div>
@@ -714,15 +714,15 @@
           <span class="rounded bg-gray-100 px-1.5 py-0.5 dark:bg-gray-800">
             {{ formatKeyTokens }}
           </span>
-          <span class="rounded bg-gray-100 px-1.5 py-0.5 dark:bg-gray-800" :title="t('usage.accountBilled')">
-            A ${{ formatKeyCost }}
+          <span class="rounded bg-gray-100 px-1.5 py-0.5 dark:bg-gray-800" :title="t(usesUpstreamCost ? 'upstreamCost.cost' : (account.type === 'apikey' ? 'upstreamCost.estimate' : 'usage.accountBilled'))">
+            A {{ formatKeyCost === '—' ? '—' : '$' + formatKeyCost }}
           </span>
           <span
             v-if="todayStats.user_cost != null"
             class="rounded bg-gray-100 px-1.5 py-0.5 dark:bg-gray-800"
-            :title="t('usage.userBilled')"
+            :title="t(usesUpstreamCost ? 'upstreamCost.income' : 'usage.userBilled')"
           >
-            U ${{ formatKeyUserCost }}
+            U {{ formatKeyUserCost === '—' ? '—' : '$' + formatKeyUserCost }}
           </span>
         </div>
       </div>
@@ -1771,12 +1771,15 @@ const formatKeyTokens = computed(() => {
   return formatCompactNumber(props.todayStats.tokens)
 })
 
+const usesUpstreamCost = computed(() => props.account.type === 'apikey' && !!props.todayStats?.accounting && !props.todayStats.accounting_shadow)
 const formatKeyCost = computed(() => {
+  if (usesUpstreamCost.value) return props.todayStats?.accounting?.cost == null ? '—' : Number(props.todayStats.accounting.cost).toFixed(6)
   if (!props.todayStats) return '0.00'
   return props.todayStats.cost.toFixed(2)
 })
 
 const formatKeyUserCost = computed(() => {
+  if (usesUpstreamCost.value) return props.todayStats?.accounting?.income == null ? '—' : Number(props.todayStats.accounting.income).toFixed(6)
   if (!props.todayStats || props.todayStats.user_cost == null) return '0.00'
   return props.todayStats.user_cost.toFixed(2)
 })

@@ -49,6 +49,7 @@ func NewOAuthHandler(oauthService *service.OAuthService) *OAuthHandler {
 
 // AccountHandler handles admin account management
 type AccountHandler struct {
+	upstreamCost            *service.UpstreamCostService
 	claudeResetCredits      claudeResetReader
 	adminService            service.AdminService
 	oauthService            *service.OAuthService
@@ -2766,6 +2767,7 @@ func (h *AccountHandler) GetTodayStats(c *gin.Context) {
 		return
 	}
 
+	h.attachCostStats(c.Request.Context(), []int64{accountID}, map[int64]*service.WindowStats{accountID: stats})
 	response.Success(c, stats)
 }
 
@@ -2796,17 +2798,25 @@ func (h *AccountHandler) GetBatchTodayStats(c *gin.Context) {
 
 	cacheKey := buildAccountTodayStatsBatchCacheKey(accountIDs)
 	if cached, ok := accountTodayStatsBatchCache.Get(cacheKey); ok {
-		if cached.ETag != "" {
-			c.Header("ETag", cached.ETag)
-			c.Header("Vary", "If-None-Match")
-			if ifNoneMatchMatched(c.GetHeader("If-None-Match"), cached.ETag) {
-				c.Status(http.StatusNotModified)
+		if h.upstreamCost != nil {
+			// 旧统计继续走 30 秒缓存，新核算每次在副本上实时附加，不污染共享缓存。
+			if legacy, ok := cachedTodayStatsBatch(cached.Payload); ok {
+				h.respondTodayStatsWithAccounting(c, accountIDs, legacy)
 				return
 			}
+		} else {
+			if cached.ETag != "" {
+				c.Header("ETag", cached.ETag)
+				c.Header("Vary", "If-None-Match")
+				if ifNoneMatchMatched(c.GetHeader("If-None-Match"), cached.ETag) {
+					c.Status(http.StatusNotModified)
+					return
+				}
+			}
+			c.Header("X-Snapshot-Cache", "hit")
+			response.Success(c, cached.Payload)
+			return
 		}
-		c.Header("X-Snapshot-Cache", "hit")
-		response.Success(c, cached.Payload)
-		return
 	}
 
 	stats, err := h.accountUsageService.GetTodayStatsBatch(c.Request.Context(), accountIDs)
@@ -2816,6 +2826,11 @@ func (h *AccountHandler) GetBatchTodayStats(c *gin.Context) {
 	}
 
 	payload := gin.H{"stats": stats}
+	if h.upstreamCost != nil {
+		accountTodayStatsBatchCache.Set(cacheKey, payload)
+		h.respondTodayStatsWithAccounting(c, accountIDs, stats)
+		return
+	}
 	cached := accountTodayStatsBatchCache.Set(cacheKey, payload)
 	if cached.ETag != "" {
 		c.Header("ETag", cached.ETag)

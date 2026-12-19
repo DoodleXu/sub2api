@@ -57,6 +57,7 @@ describe('AffiliateView', () => {
       aff_frozen_quota: 0,
       aff_history_quota: 0,
       effective_rebate_rate_percent: 10,
+      rebate_duration_days: 3,
       invitees: [],
     })
   })
@@ -112,5 +113,7 @@ describe('AffiliateView', () => {
       `${window.location.origin}/register?aff=${encodeURIComponent(affiliateCode)}`,
       'affiliate.linkCopied',
     )
+    expect(wrapper.text()).toContain('affiliate.invitees.rebateDuration')
+    expect(wrapper.text()).toContain('3')
   })
 })

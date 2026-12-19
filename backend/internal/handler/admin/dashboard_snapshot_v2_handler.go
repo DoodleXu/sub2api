@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	cost "github.com/Wei-Shaw/sub2api/internal/pkg/upstreamcost"
 	"net/http"
 	"strconv"
 	"strings"
@@ -24,7 +25,8 @@ type dashboardSnapshotV2Stats struct {
 }
 
 type dashboardSnapshotV2Response struct {
-	GeneratedAt string `json:"generated_at"`
+	Accounting  *cost.Summary `json:"accounting,omitempty"`
+	GeneratedAt string        `json:"generated_at"`
 
 	StartDate   string `json:"start_date"`
 	EndDate     string `json:"end_date"`
@@ -164,6 +166,18 @@ func (h *DashboardHandler) GetSnapshotV2(c *gin.Context) {
 	if err != nil {
 		response.Error(c, 500, err.Error())
 		return
+	}
+	if includeStats && h.upstreamCost != nil {
+		if payload, ok := cached.Payload.(*dashboardSnapshotV2Response); ok {
+			// Never mutate the shared legacy cache entry or return its ETag for fresh finances.
+			current := *payload
+			costCtx, cancel := context.WithTimeout(c.Request.Context(), 3*time.Second)
+			current.Accounting, _ = h.upstreamCost.Dashboard(costCtx)
+			cancel()
+			c.Header("Cache-Control", "no-store")
+			response.Success(c, &current)
+			return
+		}
 	}
 	if cached.ETag != "" {
 		c.Header("ETag", cached.ETag)

@@ -1,4 +1,50 @@
 export default {
+ upstreamCost: {
+    "nextAttempt": "Next attempt",
+    "cost": "Reconciled cost",
+    "profit": "Book gross profit",
+    "income": "Matched interval revenue",
+    "sources": "sources",
+    "asOf": "Data through",
+    "since": "Tracking since",
+    "shared": "Shared upstream key; costs are accounted once",
+    "externalSharedHint": "Used externally; excluded from reconciled local profit",
+    "pendingIncome": "Revenue awaiting reconciliation",
+    "details": "Cost details and collection settings",
+    "title": "Upstream cost accounting",
+    "explanation": "A baseline is established on the first successful collection. USD credit gross profit uses matched sources and intervals. Collection is delayed; missing amounts are not zero costs.",
+    "estimate": "Local estimate (separate reference)",
+    "observedCost": "Observed whole-key cost",
+    "upstreamToday": "Upstream today",
+    "upstreamTotal": "Upstream lifetime (not booked directly)",
+    "lastError": "Last collection error:",
+    "enabled": "Enable cost collection",
+    "externalShared": "This key is also used by other systems",
+    "timezone": "Upstream reporting timezone",
+    "quotaUnit": "Quota units per USD (empty for automatic)",
+    "automatic": "Automatic",
+    "configShared": "The collection switch controls this account. Accounts with the same key share external-use, timezone and quota-unit settings. Rate probing remains independent.",
+    "interval": "Active collection interval (minutes)",
+    "shadow": "Shadow collection: validate accounting while keeping legacy cards",
+    "refresh": "Collect now",
+    "period": "Accounting interval",
+    "result": "Reconciliation status",
+    "failed": "Operation failed. Check the connection and configuration, then retry.",
+    "saved": "Settings saved.",
+    "refreshNotice": "Latest state loaded. Upstream rate limits and ongoing collection may defer refresh; check the data timestamp.",
+    "shadowLabel": "Shadow collection: validation results below",
+    "newTotal": "Cost and book gross profit since tracking began",
+    "todayTitle": "Today’s reconciled cost and book gross profit",
+    "status": {
+      "uninitialized": "No baseline yet",
+      "collecting": "Baseline ready; awaiting changes",
+      "confirmed": "Reconciled",
+      "partial": "Partial coverage / pending",
+      "stale": "Stale data",
+      "failed": "Collection failed",
+      "unsupported": "Unsupported upstream"
+    }
+  },
   // Home Page
   home: {
     viewOnGithub: 'View on GitHub',
@@ -1226,6 +1272,7 @@ export default {
     },
     invitees: {
       title: 'Invited Users',
+      rebateDuration: 'Recharges within {days} days after registration earn rebates (0 = forever)',
       empty: 'No invited users yet',
       columns: {
         email: 'Email',

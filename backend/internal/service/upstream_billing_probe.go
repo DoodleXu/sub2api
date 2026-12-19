@@ -860,15 +860,15 @@ func (s *UpstreamBillingProbeService) probeLoadedAccount(ctx context.Context, ac
 	if err != nil {
 		return s.persistProbeFailure(ctx, account, intervalMinutes, now, reply.status, "invalid_response", reply.retryAfter)
 	}
-	actualCost, usageStatus, usageErr := s.probeSub2APIUsageActualCost(
+	actualCost, _, usageErr := s.probeSub2APIUsageActualCost(
 		ctx, account, reply.transport.baseURL, reply.transport.apiKey, reply.transport.proxyURL, reply.transport.tlsProfile,
 	)
-	if usageErr != nil {
-		return s.persistProbeFailure(ctx, account, intervalMinutes, now, usageStatus, "invalid_usage_response", 0)
+	// usage 探测失败不影响倍率探测结果，只是不写入 actual_cost。
+	if usageErr == nil {
+		data["source"] = upstreamBillingProbeSub2APIUsageSource
+		data["usage_scope"] = "today"
+		data["actual_cost"] = actualCost
 	}
-	data["source"] = upstreamBillingProbeSub2APIUsageSource
-	data["usage_scope"] = "today"
-	data["actual_cost"] = actualCost
 	snapshot := &UpstreamBillingProbeSnapshot{
 		Status:        UpstreamBillingProbeStatusOK,
 		Data:          data,

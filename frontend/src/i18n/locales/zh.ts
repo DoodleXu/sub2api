@@ -1,4 +1,50 @@
 export default {
+ upstreamCost: {
+    "nextAttempt": "下次采集",
+    "cost": "已核对成本",
+    "profit": "账面毛利",
+    "income": "同区间收入",
+    "sources": "个来源",
+    "asOf": "数据截至",
+    "since": "启用以来，起算于",
+    "shared": "此 Key 由多个账号共享，成本合并核算",
+    "externalSharedHint": "存在外部共享，不计入本系统已核对利润",
+    "pendingIncome": "待核对收入",
+    "details": "成本详情与采集设置",
+    "title": "上游成本核对",
+    "explanation": "从首次成功采集建立基线，按同一来源和时间区间核算美元额度毛利。采集有延迟，缺失部分不作为零成本。",
+    "estimate": "本地估算（独立参考）",
+    "observedCost": "整把 Key 已采集成本",
+    "upstreamToday": "上游今日消费",
+    "upstreamTotal": "上游历史累计（不直接入账）",
+    "lastError": "最近采集异常：",
+    "enabled": "启用成本采集",
+    "externalShared": "此 Key 也在其他系统使用",
+    "timezone": "上游统计时区",
+    "quotaUnit": "每美元额度单位（留空自动识别）",
+    "automatic": "自动识别",
+    "configShared": "采集开关仅控制此账号；同 Key 账号共用外部共享、时区和额度单位设置。倍率探测独立保留。",
+    "interval": "活跃来源刷新间隔（分钟）",
+    "shadow": "影子采集：核验新账，保留主卡片原显示",
+    "refresh": "立即采集",
+    "period": "核算区间",
+    "result": "核对状态",
+    "failed": "操作未完成，请检查连接与配置后重试。",
+    "saved": "配置已保存。",
+    "refreshNotice": "已读取最新状态；采集受上游限流与在途任务约束，请留意数据截止时间。",
+    "shadowLabel": "影子采集中：以下为核验结果",
+    "newTotal": "启用以来的成本与账面毛利",
+    "todayTitle": "今日已核对成本与账面毛利",
+    "status": {
+      "uninitialized": "尚未建立基线",
+      "collecting": "基线已建立，等待增量",
+      "confirmed": "已核对",
+      "partial": "部分覆盖／待核对",
+      "stale": "数据已过期",
+      "failed": "采集失败",
+      "unsupported": "尚不支持此上游"
+    }
+  },
   // Home Page
   home: {
     viewOnGithub: '在 GitHub 上查看',
@@ -1230,6 +1276,7 @@ export default {
     },
     invitees: {
       title: '已邀请用户',
+      rebateDuration: '邀请用户注册后 {days} 天内充值产生返利（0 = 永久有效）',
       empty: '暂无邀请记录',
       columns: {
         email: '邮箱',

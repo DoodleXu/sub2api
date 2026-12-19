@@ -34,16 +34,16 @@
       </div>
       <!-- Cost (Account) -->
       <div class="flex items-center gap-1">
-        <span class="text-gray-500 dark:text-gray-400">{{ t('usage.accountBilled') }}:</span>
+        <span class="text-gray-500 dark:text-gray-400">{{ t(props.isApiKey ? 'upstreamCost.cost' : 'usage.accountBilled') }}:</span>
         <span class="font-medium text-emerald-600 dark:text-emerald-400">{{
-          formatCurrency(props.stats.cost)
+          props.isApiKey ? (props.stats.accounting?.cost == null ? '—' : '$' + Number(props.stats.accounting.cost).toFixed(6)) : formatCurrency(props.stats.cost)
         }}</span>
       </div>
       <!-- Cost (User/API Key) -->
       <div v-if="props.stats.user_cost != null" class="flex items-center gap-1">
-        <span class="text-gray-500 dark:text-gray-400">{{ t('usage.userBilled') }}:</span>
+        <span class="text-gray-500 dark:text-gray-400">{{ t(props.isApiKey ? 'upstreamCost.income' : 'usage.userBilled') }}:</span>
         <span class="font-medium text-gray-700 dark:text-gray-300">{{
-          formatCurrency(props.stats.user_cost)
+          props.isApiKey ? (props.stats.accounting?.income == null ? '—' : '$' + Number(props.stats.accounting.income).toFixed(6)) : formatCurrency(props.stats.user_cost)
         }}</span>
       </div>
     </div>
@@ -60,6 +60,7 @@ import { formatNumber, formatCurrency } from '@/utils/format'
 
 const props = withDefaults(
   defineProps<{
+    isApiKey?: boolean
     stats?: WindowStats | null
     loading?: boolean
     error?: string | null

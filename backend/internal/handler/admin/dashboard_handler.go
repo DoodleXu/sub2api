@@ -24,6 +24,7 @@ const (
 
 // DashboardHandler handles admin dashboard statistics
 type DashboardHandler struct {
+	upstreamCost       *service.UpstreamCostService
 	dashboardService   *service.DashboardService
 	aggregationService *service.DashboardAggregationService
 	startTime          time.Time // Server start time for uptime calculation
@@ -132,11 +133,21 @@ func (h *DashboardHandler) GetStats(c *gin.Context) {
 		return
 	}
 
+	// Fresh accounting is independent of the legacy statistics cache.
+	var accounting any
+	if h.upstreamCost != nil {
+		ctx, cancel := context.WithTimeout(c.Request.Context(), 3*time.Second)
+		defer cancel()
+		if report, e := h.upstreamCost.Dashboard(ctx); e == nil {
+			accounting = report
+		}
+	}
 	// Calculate uptime in seconds
 	uptime := int64(time.Since(h.startTime).Seconds())
 
 	response.Success(c, gin.H{
 		// 用户统计
+		"accounting":      accounting,
 		"total_users":     stats.TotalUsers,
 		"today_new_users": stats.TodayNewUsers,
 		"active_users":    stats.ActiveUsers,

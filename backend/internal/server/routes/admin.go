@@ -324,6 +324,7 @@ func registerDashboardRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 	{
 		dashboard.GET("/snapshot-v2", h.Admin.Dashboard.GetSnapshotV2)
 		dashboard.GET("/stats", h.Admin.Dashboard.GetStats)
+		dashboard.GET("/upstream-cost", h.Admin.Dashboard.GetUpstreamCost)
 		dashboard.GET("/realtime", h.Admin.Dashboard.GetRealtimeMetrics)
 		dashboard.GET("/trend", h.Admin.Dashboard.GetUsageTrend)
 		dashboard.GET("/models", h.Admin.Dashboard.GetModelStats)
@@ -402,6 +403,11 @@ func registerAccountRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpAu
 	accounts := admin.Group("/accounts")
 	{
 		accounts.GET("", h.Admin.Account.List)
+		accounts.GET("/upstream-cost/settings", h.Admin.Account.GetUpstreamCostSettings)
+		accounts.PUT("/upstream-cost/settings", h.Admin.Account.UpdateUpstreamCostSettings)
+		accounts.GET("/:id/upstream-cost", h.Admin.Account.GetUpstreamCost)
+		accounts.PUT("/:id/upstream-cost", h.Admin.Account.ConfigureUpstreamCost)
+		accounts.POST("/:id/upstream-cost/refresh", h.Admin.Account.RefreshUpstreamCost)
 		accounts.GET("/upstream-billing-rates", h.Admin.Account.GetUpstreamBillingRates)
 		accounts.GET("/upstream-billing-probe/settings", h.Admin.Account.GetUpstreamBillingProbeSettings)
 		accounts.PUT("/upstream-billing-probe/settings", h.Admin.Account.UpdateUpstreamBillingProbeSettings)

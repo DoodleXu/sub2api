@@ -1789,6 +1789,7 @@ func (s *OpenAIGatewayService) recordOpenAIPricingPendingUsage(
 		UserID:                   input.User.ID,
 		APIKeyID:                 input.APIKey.ID,
 		AccountID:                input.Account.ID,
+		CostSourceFingerprint:    UpstreamCostFingerprint(input.Account),
 		RequestID:                requestID,
 		Model:                    result.Model,
 		RequestedModel:           requestedModel,

@@ -340,6 +340,7 @@
               :stats="todayStatsByAccountId[String(row.id)] ?? null"
               :loading="todayStatsLoading"
               :error="todayStatsError"
+              :is-api-key="row.type === 'apikey' && !todayStatsByAccountId[String(row.id)]?.accounting_shadow"
             />
           </template>
           <template #cell-groups="{ row }">
@@ -417,9 +418,13 @@
             />
           </template>
           <template #cell-total_cost_cny="{ row }">
-            <span class="inline-flex items-center gap-1 text-sm font-mono text-gray-500 dark:text-dark-400">
-              <span>{{ formatAccountCost(row) }}</span>
-            </span>
+            <div class="text-sm text-gray-500 dark:text-dark-400">
+              <template v-if="row.type === 'apikey'">
+                <span v-if="todayStatsByAccountId[String(row.id)]?.accounting_shadow">{{ formatAccountCost(row) }} · {{ t('upstreamCost.shadowLabel') }}</span>
+                <UpstreamCostSummary :report="todayStatsByAccountId[String(row.id)]?.accounting" :account-id="row.id" @refreshed="refreshTodayStatsBatch()" />
+              </template>
+              <span v-else>{{ formatAccountCost(row) }}</span>
+            </div>
           </template>
           <template #cell-priority="{ value }">
             <span class="text-sm text-gray-700 dark:text-gray-300">{{ value }}</span>
@@ -529,6 +534,8 @@
 </template>
 
 <script setup lang="ts">
+import { staleAccounting } from '@/utils/upstreamCost'
+import UpstreamCostSummary from '@/components/account/UpstreamCostSummary.vue'
 import { ref, reactive, computed, defineAsyncComponent, onMounted, onUnmounted, toRaw, watch } from 'vue'
 import { useIntervalFn } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
@@ -980,11 +987,15 @@ const refreshTodayStatsBatch = async () => {
     for (const accountID of accountIDs) {
       const key = String(accountID)
       nextStats[key] = serverStats[key] ?? buildDefaultTodayStats()
+      if (nextStats[key].accounting?.status === 'failed' && nextStats[key].accounting?.cost == null) {
+        nextStats[key] = { ...nextStats[key], accounting: staleAccounting(todayStatsByAccountId.value[key]?.accounting) ?? nextStats[key].accounting }
+      }
     }
     todayStatsByAccountId.value = nextStats
   } catch (error) {
     if (reqSeq !== todayStatsReqSeq.value) return
     todayStatsError.value = 'Failed'
+    todayStatsByAccountId.value = Object.fromEntries(Object.entries(todayStatsByAccountId.value).map(([id, stats]) => [id, { ...stats, accounting: staleAccounting(stats.accounting) }]))
     console.error('Failed to load account today stats:', error)
   } finally {
     if (reqSeq === todayStatsReqSeq.value) {
