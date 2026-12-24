@@ -1,5 +1,14 @@
 # Fork 与上游功能差异维护台账
 
+## 2026-12-24 发版 v0.2.45
+
+- annotated tag `v0.2.45` 指向已推送默认分支的 `dfa3fc62d36017899b2828f4afae39f158361de0`（`fix: 升级 axios、es-toolkit 与 parse5 修复前端安全扫描`），在 v0.2.44 之上包含 Codex 换号与内置客户端版本修复（`c9b040851`）、版本号提交 `2824108ef` 及下方安全升级；版本源为 `0.2.45`。
+- 精确发布提交的 [CI](https://github.com/DoodleXu/sub2api/actions/runs/51591046000)、[Security Scan](https://github.com/DoodleXu/sub2api/actions/runs/51591045734) 和 [Release](https://github.com/DoodleXu/sub2api/actions/runs/51592984447) 全部成功；推送 tag 前用 `tools/verify_release_candidate.sh` 与 `tools/verify_release_tag.sh` 核验。
+- [GitHub Release](https://github.com/DoodleXu/sub2api/releases/tag/v0.2.45) 于北京时间 2026-12-24 21:22:29 正式发布，非草稿、非预发布，且为仓库 latest，在线更新可直接获取。附件为 `checksums.txt` 和 `sub2api_0.2.45_linux_amd64.tar.gz`；安装包 SHA-256 与校验文件、GitHub asset digest 一致：`16d807777fe8fe1c9674cdd29f0d697b0b85f5a09e0783e86fb4bbd24e12590b`。
+- GHCR `ghcr.io/doodlexu/sub2api` 的 `:0.2.45`、`:0.2.45-amd64`、`:latest` 均为 `sha256:7d35bce1b25887ae8d56f7acc07f41458a6140beba629356fd8e5931a1695b9a`；镜像为 Linux/amd64，version/revision 标签匹配发布版本与提交。
+- 下载包内二进制为 Go 1.27.5 构建的 Linux/amd64 静态 ELF，嵌入正确的 vcs.revision（`vcs.modified=false`）；SHA-256：`d4335dd83d26ed5665a1d3a869959923cb1dab307117cc67ebb1ebe20b57bc75`。本轮未在隔离环境运行镜像或二进制 `-version`。
+- 本版无数据库迁移、无新增配置项。换号修复尚未用真实账号在生产验证。本轮未更新生产服务器。
+
 ## 2026-12-24 v0.2.45 发布前安全升级
 
 - v0.2.45 首个候选 `2824108ef` 的 CI 通过，但 Security Scan 被新披露的前端高危漏洞拦下：`axios` GHSA-6746-99mh-37fc（修复版本 1.21.0）、`es-toolkit` GHSA-mc5p-3gj7-h877（修复版本 1.53.1）、`parse5` GHSA-wp8c-jm64-5g84（修复版本 8.1.1）。
