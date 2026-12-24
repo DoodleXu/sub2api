@@ -1,5 +1,11 @@
 # Fork 与上游功能差异维护台账
 
+## 2026-12-24 v0.2.45 发布前安全升级
+
+- v0.2.45 首个候选 `2824108ef` 的 CI 通过，但 Security Scan 被新披露的前端高危漏洞拦下：`axios` GHSA-6746-99mh-37fc（修复版本 1.21.0）、`es-toolkit` GHSA-mc5p-3gj7-h877（修复版本 1.53.1）、`parse5` GHSA-wp8c-jm64-5g84（修复版本 8.1.1）。
+- `axios` 依赖升至 `^1.22.0`（锁定 1.23.0）；pnpm override 将 `es-toolkit` 提到 1.53.1 以上（锁定 1.54.0），并只对 `hast-util-from-html`、`hast-util-raw` 使用 `parse5` 8.1.1，测试用 jsdom 仍保留 7.3.0。未新增漏洞豁免，同步上游时须保留这些下限。
+- 本地审计例外校验、vue-tsc、ESLint、生产构建与 Vitest 3457 项全部通过。
+
 ## 2026-12-24 Codex 直连“此模型不可用”修复
 
 - 现象：Codex 直连 `/v1/responses` 时，若选中的 ChatGPT 账号不支持所选模型，网关直接返回 400，不换号；同一模型经 `/v1/messages` 可正常换号。v0.2.42 起密钥弹窗默认模型改为 `gpt-6.1-sol`，更容易触发。
