@@ -300,21 +300,7 @@ func (s *OpenAIGatewayService) shouldFailoverUpstreamError(statusCode int) bool 
 	}
 }
 
-func (s *OpenAIGatewayService) shouldFailoverOpenAIUpstreamResponse(args ...any) bool {
-	var account *Account
-	var statusCode int
-	var upstreamMsg string
-	var upstreamBody []byte
-	if len(args) == 4 {
-		account, _ = args[0].(*Account)
-		statusCode, _ = args[1].(int)
-		upstreamMsg, _ = args[2].(string)
-		upstreamBody, _ = args[3].([]byte)
-	} else if len(args) == 3 {
-		statusCode, _ = args[0].(int)
-		upstreamMsg, _ = args[1].(string)
-		upstreamBody, _ = args[2].([]byte)
-	}
+func (s *OpenAIGatewayService) shouldFailoverOpenAIUpstreamResponse(account *Account, statusCode int, upstreamMsg string, upstreamBody []byte) bool {
 	if hit, _, _ := detectOpenAICyberPolicy(upstreamBody); hit {
 		return false
 	}

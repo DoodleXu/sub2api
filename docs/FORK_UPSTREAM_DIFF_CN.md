@@ -1,5 +1,13 @@
 # Fork 与上游功能差异维护台账
 
+## 2026-12-24 Codex 直连“此模型不可用”修复
+
+- 现象：Codex 直连 `/v1/responses` 时，若选中的 ChatGPT 账号不支持所选模型，网关直接返回 400，不换号；同一模型经 `/v1/messages` 可正常换号。v0.2.42 起密钥弹窗默认模型改为 `gpt-6.1-sol`，更容易触发。
+- 原因：fork 把 `shouldFailoverOpenAIUpstreamResponse` 写成可变参数，Responses、Chat Completions、Alpha Search 与 Live 调用漏传 `account`，“模型不支持”判定因此失效。现恢复为与上游一致的固定签名，`shouldFailoverLiveCreateError` 同步改为固定参数，漏传会直接编译失败。同步上游时不得恢复可变参数写法。
+- fork 差异：透传模式（`shouldFailoverOpenAIPassthroughResponseV158`）对 OAuth 账号的“套餐不支持该模型”400 也会换号，并沿用 30 分钟的账号+模型冷却；上游 v0.2.30 仍原样返回。其余 400 保持透传。
+- 移植上游 `f280b6833`（已包含在 v0.2.30）：内置 Codex 客户端版本由 `0.146.0` 升至 `0.177.3`，自动同步值低于内置值时使用内置值；管理员手工填写的版本不受此下限约束。fork 尚无 GPT-6.3 描述，版本下限测试只覆盖 6.1/6.2，后续同步时补上。
+- 所有账号都不支持该模型时，仍返回上游的 400 诊断信息。无数据库迁移、无新增配置项。
+
 ## 2026-12-19 发版 v0.2.44
 
 - annotated tag `v0.2.44` 指向已推送默认分支的 `45a954262db504ee55ea1e066a0854b9d4240327`（`fix: 升级 Go 1.27.5、x/net 与前端 dompurify/vue-i18n 修复安全扫描`），在 v0.2.43 之上包含独立上游成本核算与账面毛利、邀请返利有效期展示（`ff058080c`）、版本号提交 `882575e58`、Actions 恢复后的重触发空提交 `7adacbd1e`，以及下方安全升级；版本源为 `0.2.44`。
