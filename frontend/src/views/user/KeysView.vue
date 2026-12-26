@@ -418,6 +418,16 @@
                 <Icon name="upload" size="sm" />
                 <span class="text-xs">{{ t('keys.importToCcSwitch') }}</span>
               </button>
+              <!-- Import to Magpie Button -->
+              <button
+                v-if="supportsMagpieImport(row.group?.platform)"
+                data-testid="import-to-magpie"
+                @click="importToMagpie(row)"
+                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-purple-50 hover:text-purple-600 dark:hover:bg-purple-900/20 dark:hover:text-purple-400"
+              >
+                <Icon name="upload" size="sm" />
+                <span class="text-xs">{{ t('keys.importToMagpie') }}</span>
+              </button>
               <!-- Toggle Status Button -->
               <button
                 @click="toggleKeyStatus(row)"
@@ -1246,6 +1256,7 @@ import {
   buildCcSwitchImportDeeplink,
   type CcSwitchClientType
 } from '@/utils/ccswitchImport'
+import { buildMagpieImportDeeplink, supportsMagpieImport } from '@/utils/magpieImport'
 
 // Helper to format date for datetime-local input
 const formatDateTimeLocal = (isoDate: string): string => {
@@ -2216,6 +2227,35 @@ const resetRateLimitUsage = async () => {
   }
 }
 
+const openImportDeeplink = (deeplink: string, notInstalledMessageKey: string) => {
+  try {
+    window.open(deeplink, '_self')
+
+    // Check if the protocol handler worked by detecting if we're still focused
+    setTimeout(() => {
+      if (document.hasFocus()) {
+        // Still focused means the protocol handler likely failed
+        appStore.showError(t(notInstalledMessageKey))
+      }
+    }, 100)
+  } catch (error) {
+    appStore.showError(t(notInstalledMessageKey))
+  }
+}
+
+const importToMagpie = (row: ApiKey) => {
+  const deeplink = buildMagpieImportDeeplink({
+    baseUrl: publicSettings.value?.api_base_url || window.location.origin,
+    platform: row.group?.platform,
+    allowMessagesDispatch: row.group?.allow_messages_dispatch,
+    siteName: publicSettings.value?.site_name || 'sub2api',
+    keyId: row.id,
+    keyName: row.name,
+    apiKey: row.key
+  })
+  openImportDeeplink(deeplink, 'keys.magpieNotInstalled')
+}
+
 const importToCcswitch = (row: ApiKey) => {
   const platform = row.group?.platform || 'anthropic'
 
@@ -2244,20 +2284,7 @@ const executeCcsImport = (row: ApiKey, clientType: CcSwitchClientType) => {
     apiKey: row.key,
     usageScript
   })
-
-  try {
-    window.open(deeplink, '_self')
-
-    // Check if the protocol handler worked by detecting if we're still focused
-    setTimeout(() => {
-      if (document.hasFocus()) {
-        // Still focused means the protocol handler likely failed
-        appStore.showError(t('keys.ccSwitchNotInstalled'))
-      }
-    }, 100)
-  } catch (error) {
-    appStore.showError(t('keys.ccSwitchNotInstalled'))
-  }
+  openImportDeeplink(deeplink, 'keys.ccSwitchNotInstalled')
 }
 
 const handleCcsClientSelect = (clientType: CcSwitchClientType) => {

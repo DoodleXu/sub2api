@@ -1,5 +1,12 @@
 # Fork 与上游功能差异维护台账
 
+## 2026-12-26 API Key 一键导入 Magpie
+
+- fork 差异：API Keys 页面在“导入到 CCS”旁新增“导入到 Magpie”，经 `magpie://import` 唤起本机 Magpie，由用户在 Magpie 内确认后保存。链接由 `frontend/src/utils/magpieImport.ts` 生成，格式见 <https://usemagpie.ai/docs/import>。
+- 按分组平台只下发网关实际提供的协议地址：Anthropic、Gemini 用各自原生协议；OpenAI 与 Composite 用 Responses + Chat Completions，分组开启 Messages 调度时再加 Anthropic；Antigravity 走 `/antigravity` 专用路由；其余平台三种协议都给。TypeSafe 分组只有 `/v1/systemone`，不显示该按钮。
+- 必须显式传 `id`（域名 + 密钥 ID）：Magpie 无法从纯中文名称生成 id，且同 id 会互相覆盖；重复导入同一密钥则更新原条目。
+- 该按钮不受 `hide_ccs_import_button` 控制。CCS 与 Magpie 共用 `KeysView.vue` 的 `openImportDeeplink` 唤起及未安装提示。无后端改动、无数据库迁移、无新增配置项，尚未发版。
+
 ## 2026-12-26 WebSocket 路径补齐“模型不支持”换号
 
 - 现象：v0.2.45 只修复了 HTTP 上游；账号启用 Responses WebSocket v2 时，上游以 `error` / `response.failed` 事件返回“模型不支持”，网关仍直接下发给客户端，不换号也不冷却。

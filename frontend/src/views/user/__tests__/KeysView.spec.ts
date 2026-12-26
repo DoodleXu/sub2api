@@ -529,6 +529,31 @@ describe('user KeysView column settings', () => {
     expect(columnMenuText).not.toContain('Actions')
   })
 
+  it('opens a Magpie import link for the key, independent of the CCS toggle', async () => {
+    getPublicSettings.mockResolvedValue({
+      api_base_url: 'https://api.example.com',
+      site_name: 'My Site',
+      hide_ccs_import_button: true,
+    })
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    const wrapper = await mountView()
+
+    expect(wrapper.text()).not.toContain('keys.importToCcSwitch')
+    await wrapper.get('[data-testid="import-to-magpie"]').trigger('click')
+
+    expect(open).toHaveBeenCalledTimes(1)
+    const [link, target] = open.mock.calls[0]
+    expect(target).toBe('_self')
+    expect(Object.fromEntries(new URL(String(link)).searchParams)).toEqual({
+      id: 'api-example-com-1',
+      name: 'My Site - test-key',
+      anthropic: 'https://api.example.com',
+      key: 'sk-test-key',
+    })
+    open.mockRestore()
+    wrapper.unmount()
+  })
+
   it('renders the current concurrency value', async () => {
     const wrapper = await mountView()
 
