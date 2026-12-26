@@ -7,13 +7,22 @@
 - 必须显式传 `id`（域名 + 密钥 ID）：Magpie 无法从纯中文名称生成 id，且同 id 会互相覆盖；重复导入同一密钥则更新原条目。
 - 该按钮不受 `hide_ccs_import_button` 控制。CCS 与 Magpie 共用 `KeysView.vue` 的 `openImportDeeplink` 唤起及未安装提示。无后端改动、无数据库迁移、无新增配置项，尚未发版。
 
+## 2026-12-26 发版 v0.2.46
+
+- annotated tag `v0.2.46` 指向已推送默认分支的 `c139ee88092c4aa3f49f9d0d4bdbd302116fa0c8`（`chore: 准备发布 v0.2.46`），在 v0.2.45 之上包含下方 WebSocket 换号修复（`fa16e0191`）；版本源为 `0.2.46`。上方的 Magpie 导入不在本版内。
+- 精确发布提交的 [CI](https://github.com/DoodleXu/sub2api/actions/runs/51921299971)、[Security Scan](https://github.com/DoodleXu/sub2api/actions/runs/51921300051) 和 [Release](https://github.com/DoodleXu/sub2api/actions/runs/51925041704) 全部成功；推送 tag 前用 `tools/verify_release_candidate.sh` 与 `tools/verify_release_tag.sh` 核验。
+- [GitHub Release](https://github.com/DoodleXu/sub2api/releases/tag/v0.2.46) 于北京时间 2026-12-26 17:04:25 正式发布，非草稿、非预发布，且为仓库 latest，在线更新可直接获取。附件为 `checksums.txt` 和 `sub2api_0.2.46_linux_amd64.tar.gz`；安装包 SHA-256 与校验文件、GitHub asset digest 一致：`3c2f01e38dbbf953926d7129ac4469207458af06fdfb6da3e0c408455194f874`。
+- GHCR `ghcr.io/doodlexu/sub2api` 的 `:0.2.46`、`:0.2.46-amd64`、`:latest` 均为 `sha256:d52607f238164f34fc9ff5918a6ba1ac5fea752ccf127bf71dd8e0d5b69f855d`；镜像为 Linux/amd64，version/revision 标签匹配发布版本与提交。
+- 下载包内二进制为 Go 1.27.5 构建的 Linux/amd64 静态 ELF，嵌入正确的 vcs.revision（`vcs.modified=false`）；SHA-256：`647acf95f22ed4851fc81480dfa4ba1b41d83628d3da46cb0694189c92564f19`。本轮未在隔离环境运行镜像或二进制 `-version`。
+- 本版无数据库迁移、无新增配置项。WebSocket 换号尚未用真实账号验证。本轮未更新生产服务器。
+
 ## 2026-12-26 WebSocket 路径补齐“模型不支持”换号
 
 - 现象：v0.2.45 只修复了 HTTP 上游；账号启用 Responses WebSocket v2 时，上游以 `error` / `response.failed` 事件返回“模型不支持”，网关仍直接下发给客户端，不换号也不冷却。
 - fork 差异：新增 `openai_ws_model_unsupported_failover.go`，由 WSv2 转发、ctx_pool 入站和 WS 透传共用，沿用 HTTP 的判定与 30 分钟账号+模型冷却；仅在当前 turn 未向客户端写出内容时生效。透传模式与 HTTP 透传一致，只处理 ChatGPT 账号的套餐限制。
 - 后续 turn 不在网关内重放：仅套餐限制会冷却该账号的模型，并以 1013（`model unavailable on current upstream account; please reconnect`）关闭连接，由客户端重连后重新选号；API Key 账号无此冷却，后续 turn 仍原样返回错误。
 - 首轮换号耗尽时，WebSocket 客户端先收到带上游诊断的 400 `error` 事件，再以 1008 关闭，不再只显示 `upstream websocket proxy failed`。
-- 同步上游时须保留上述三处接入点。无数据库迁移、无新增配置项。尚未用真实账号验证，尚未发版。
+- 同步上游时须保留上述三处接入点。无数据库迁移、无新增配置项。尚未用真实账号验证，已随 v0.2.46 发布。
 
 ## 2026-12-24 发版 v0.2.45
 
