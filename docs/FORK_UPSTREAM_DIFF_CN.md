@@ -1,5 +1,13 @@
 # Fork 与上游功能差异维护台账
 
+## 2026-12-26 WebSocket 路径补齐“模型不支持”换号
+
+- 现象：v0.2.45 只修复了 HTTP 上游；账号启用 Responses WebSocket v2 时，上游以 `error` / `response.failed` 事件返回“模型不支持”，网关仍直接下发给客户端，不换号也不冷却。
+- fork 差异：新增 `openai_ws_model_unsupported_failover.go`，由 WSv2 转发、ctx_pool 入站和 WS 透传共用，沿用 HTTP 的判定与 30 分钟账号+模型冷却；仅在当前 turn 未向客户端写出内容时生效。透传模式与 HTTP 透传一致，只处理 ChatGPT 账号的套餐限制。
+- 后续 turn 不在网关内重放：仅套餐限制会冷却该账号的模型，并以 1013（`model unavailable on current upstream account; please reconnect`）关闭连接，由客户端重连后重新选号；API Key 账号无此冷却，后续 turn 仍原样返回错误。
+- 首轮换号耗尽时，WebSocket 客户端先收到带上游诊断的 400 `error` 事件，再以 1008 关闭，不再只显示 `upstream websocket proxy failed`。
+- 同步上游时须保留上述三处接入点。无数据库迁移、无新增配置项。尚未用真实账号验证，尚未发版。
+
 ## 2026-12-24 发版 v0.2.45
 
 - annotated tag `v0.2.45` 指向已推送默认分支的 `dfa3fc62d36017899b2828f4afae39f158361de0`（`fix: 升级 axios、es-toolkit 与 parse5 修复前端安全扫描`），在 v0.2.44 之上包含 Codex 换号与内置客户端版本修复（`c9b040851`）、版本号提交 `2824108ef` 及下方安全升级；版本源为 `0.2.45`。

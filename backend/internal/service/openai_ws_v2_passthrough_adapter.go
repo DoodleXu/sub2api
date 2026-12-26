@@ -1506,6 +1506,12 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 				if isOpenAIErrorBearingEventType(eventType) {
 					payload = redactSensitiveBody(payload)
 				}
+				if !wroteDownstream {
+					// 与 HTTP 透传一致：只对套餐限制换号，其余 400 原样返回。
+					if failure := s.newOpenAIWSModelUnsupportedFailoverError(ctx, account, handshakeHeaders, payload, usageMeta.requestModelForFrame(payload), false); failure != nil {
+						return payload, failure
+					}
+				}
 				if wroteDownstream || eventType != "error" {
 					return payload, nil
 				}
@@ -1656,7 +1662,7 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 	}
 	var laterFailoverErr *UpstreamFailoverError
 	if turnCount > 0 && relayExit.WroteDownstream && errors.As(relayErr, &laterFailoverErr) {
-		relayErr = NewOpenAIWSClientCloseError(coderws.StatusTryAgainLater, "upstream rate limit exceeded; please reconnect", relayErr)
+		relayErr = NewOpenAIWSClientCloseError(coderws.StatusTryAgainLater, openAIWSFailoverReconnectReason(laterFailoverErr), relayErr)
 	}
 	safeRelayErr := redactOpenAIWSPassthroughRelayError(redactSensitiveBody, relayErr)
 	logOpenAIWSV2Passthrough(
@@ -1696,7 +1702,7 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 func openAIWSPassthroughRelayClientClose(exit openaiwsv2.RelayExit, completedTurns int) (coderws.StatusCode, string, bool) {
 	var failoverErr *UpstreamFailoverError
 	if errors.As(exit.Err, &failoverErr) && completedTurns > 0 {
-		return coderws.StatusTryAgainLater, "upstream rate limit exceeded; please reconnect", true
+		return coderws.StatusTryAgainLater, openAIWSFailoverReconnectReason(failoverErr), true
 	}
 	var closeErr *OpenAIWSClientCloseError
 	if errors.As(exit.Err, &closeErr) {

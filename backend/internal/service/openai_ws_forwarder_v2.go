@@ -730,7 +730,12 @@ readLoop:
 				}
 				return nil, failure
 			}
-
+			if !wroteDownstream {
+				if failure := s.newOpenAIWSModelUnsupportedFailoverError(ctx, account, lease.HandshakeHeaders(), message, mappedModel, true); failure != nil {
+					lease.MarkBroken()
+					return nil, failure
+				}
+			}
 		}
 
 		if eventType == "error" {

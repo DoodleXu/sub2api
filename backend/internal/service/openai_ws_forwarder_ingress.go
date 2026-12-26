@@ -1150,7 +1150,13 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 					}
 					return nil, failure
 				}
-
+				if !wroteDownstream {
+					// 后续 turn 无法在网关内重放，只有会写入模型冷却的套餐限制才断开重连。
+					if failure := s.newOpenAIWSModelUnsupportedFailoverError(ctx, account, lease.HandshakeHeaders(), upstreamMessage, mappedModel, turn == 1); failure != nil {
+						lease.MarkBroken()
+						return nil, failure
+					}
+				}
 			}
 			if eventType == "error" || eventType == "response.failed" {
 				s.handleOpenAIWSErrorEventTransientFailure(ctx, account, mappedModel, lease.HandshakeHeaders(), upstreamMessage)

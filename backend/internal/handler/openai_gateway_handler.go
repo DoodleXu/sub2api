@@ -3323,6 +3323,11 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				retryPayload, retryCurrentTurn := service.OpenAIWSCurrentTurnRetryPayload(err)
 				nextAttemptMessage, retrySafe := openAIWSNextAttemptMessage(wsAttemptMessage, retryPayload, retryCurrentTurn)
 				if !retrySafe {
+					if service.OpenAIModelUnsupportedClientMessage(failoverErr) != "" {
+						// 账号的该模型已冷却，重连后会选到其他账号；此时不能下发致命错误。
+						closeOpenAIClientWS(wsConn, coderws.StatusTryAgainLater, service.OpenAIWSModelUnsupportedReconnectReason)
+						return
+					}
 					closeOpenAIWSFailoverExhausted(c, wsConn, failoverErr)
 					return
 				}
@@ -4061,6 +4066,13 @@ func closeOpenAIWSFailoverExhausted(args ...any) {
 		closeOpenAIClientWS(conn, coderws.StatusTryAgainLater, service.GrokCredentialUnavailableClientMessage)
 		return
 	}
+	if message := service.OpenAIModelUnsupportedClientMessage(failoverErr); message != "" {
+		// 所有候选账号都不支持该模型：先下发上游诊断，再关闭，避免客户端只看到笼统的代理失败。
+		service.MarkOpsStreamFailure(c, "upstream_error", "invalid_request_error", message, http.StatusBadRequest)
+		writeOpenAIWSModelUnsupportedError(conn, message)
+		closeOpenAIClientWS(conn, coderws.StatusPolicyViolation, "requested model is not supported")
+		return
+	}
 	switch failoverErr.StatusCode {
 	case http.StatusTooManyRequests:
 		closeOpenAIClientWS(conn, coderws.StatusTryAgainLater, "upstream rate limit exceeded, please retry later")
@@ -4072,6 +4084,27 @@ func closeOpenAIWSFailoverExhausted(args ...any) {
 		closeOpenAIClientWS(conn, coderws.StatusInternalError, "upstream websocket proxy failed")
 	}
 
+}
+
+func writeOpenAIWSModelUnsupportedError(conn *coderws.Conn, message string) {
+	if conn == nil {
+		return
+	}
+	payload, err := json.Marshal(gin.H{
+		"type":   "error",
+		"status": http.StatusBadRequest,
+		"error": gin.H{
+			"type":    "invalid_request_error",
+			"code":    "model_not_found",
+			"message": message,
+		},
+	})
+	if err != nil {
+		return
+	}
+	writeCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	_ = conn.Write(writeCtx, coderws.MessageText, payload)
 }
 
 func writeContentModerationWSError(ctx context.Context, conn *coderws.Conn, decision *service.ContentModerationDecision) {
