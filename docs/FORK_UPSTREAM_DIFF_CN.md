@@ -1,11 +1,20 @@
 # Fork 与上游功能差异维护台账
 
+## 2026-12-27 发版 v0.2.47
+
+- annotated tag `v0.2.47` 指向已推送默认分支的 `44b5096429f267f3085f118ae113bc12d03dc35c`（`chore: 准备发布 v0.2.47`），在 v0.2.46 之上包含下方 Magpie 一键导入（`cdff29d3f`）与 v0.2.46 发布记录；版本源为 `0.2.47`。
+- 精确发布提交的 [CI](https://github.com/DoodleXu/sub2api/actions/runs/51987149660)、[Security Scan](https://github.com/DoodleXu/sub2api/actions/runs/51987149659) 和 [Release](https://github.com/DoodleXu/sub2api/actions/runs/51988793938) 全部成功；推送 tag 前用 `tools/verify_release_candidate.sh` 与 `tools/verify_release_tag.sh` 核验。
+- [GitHub Release](https://github.com/DoodleXu/sub2api/releases/tag/v0.2.47) 于北京时间 2026-12-27 02:24:23 正式发布，非草稿、非预发布，且为仓库 latest，在线更新可直接获取。附件为 `checksums.txt` 和 `sub2api_0.2.47_linux_amd64.tar.gz`；安装包 SHA-256 与校验文件、GitHub asset digest 一致：`2b703b53dfef7efa55dc48bb044206207fb4df7aa3f911254ccac1b22a2fd612`。
+- GHCR `ghcr.io/doodlexu/sub2api` 的 `:0.2.47`、`:0.2.47-amd64`、`:latest` 均为 `sha256:6b249e02742424d0b955343d06e2eaa86018fc5985df0f0815343c6ddc4138a3`；镜像为 Linux/amd64，version/revision 标签匹配发布版本与提交。
+- 下载包内二进制为 Go 1.27.5 构建的 Linux/amd64 静态 ELF，嵌入正确的 vcs.revision（`vcs.modified=false`）；SHA-256：`fdb0c8d98aa8a9a2311ec45f7f8728e79b82cbf0799ab412299b016eadf07164`。本轮未在隔离环境运行镜像或二进制 `-version`。
+- 本版无后端逻辑改动、无数据库迁移、无新增配置项。Magpie 导入未在真实客户端实测；已知限制：Magpie 只接受 HTTPS 地址（本机与内网除外），名称最多 80 字符，而“站点名 - 密钥名”未截断。本轮未更新生产服务器。
+
 ## 2026-12-26 API Key 一键导入 Magpie
 
 - fork 差异：API Keys 页面在“导入到 CCS”旁新增“导入到 Magpie”，经 `magpie://import` 唤起本机 Magpie，由用户在 Magpie 内确认后保存。链接由 `frontend/src/utils/magpieImport.ts` 生成，格式见 <https://usemagpie.ai/docs/import>。
 - 按分组平台只下发网关实际提供的协议地址：Anthropic、Gemini 用各自原生协议；OpenAI 与 Composite 用 Responses + Chat Completions，分组开启 Messages 调度时再加 Anthropic；Antigravity 走 `/antigravity` 专用路由；其余平台三种协议都给。TypeSafe 分组只有 `/v1/systemone`，不显示该按钮。
 - 必须显式传 `id`（域名 + 密钥 ID）：Magpie 无法从纯中文名称生成 id，且同 id 会互相覆盖；重复导入同一密钥则更新原条目。
-- 该按钮不受 `hide_ccs_import_button` 控制。CCS 与 Magpie 共用 `KeysView.vue` 的 `openImportDeeplink` 唤起及未安装提示。无后端改动、无数据库迁移、无新增配置项，尚未发版。
+- 该按钮不受 `hide_ccs_import_button` 控制。CCS 与 Magpie 共用 `KeysView.vue` 的 `openImportDeeplink` 唤起及未安装提示。无后端改动、无数据库迁移、无新增配置项，已随 v0.2.47 发布。
 
 ## 2026-12-26 发版 v0.2.46
 
