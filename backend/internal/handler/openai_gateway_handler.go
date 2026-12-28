@@ -1638,6 +1638,11 @@ func (h *OpenAIGatewayHandler) handleAnthropicFailoverExhausted(c *gin.Context, 
 		h.anthropicStreamingAwareError(c, status, errType, msg, streamStarted)
 		return
 	}
+	if message := service.OpenAIImageInputUnsupportedClientMessage(failoverErr); message != "" {
+		service.SetOpsUpstreamError(c, failoverErr.StatusCode, message, "")
+		h.anthropicStreamingAwareError(c, http.StatusBadRequest, "invalid_request_error", message, streamStarted)
+		return
+	}
 	status, errType, errMsg := h.mapUpstreamError(failoverErr.StatusCode)
 	h.anthropicStreamingAwareError(c, status, errType, errMsg, streamStarted)
 }
@@ -3641,6 +3646,10 @@ func (h *OpenAIGatewayHandler) handleFailoverExhausted(c *gin.Context, failoverE
 		service.WriteOpenAIUpstreamClientError(c, statusCode, responseBody, upstreamMsg)
 		return
 	}
+	if message := service.OpenAIImageInputUnsupportedClientMessage(failoverErr); message != "" {
+		h.handleStreamingAwareError(c, http.StatusBadRequest, "invalid_request_error", message, streamStarted)
+		return
+	}
 
 	// 使用默认的错误映射
 	status, errType, errMsg := h.mapUpstreamError(statusCode)
@@ -4069,8 +4078,14 @@ func closeOpenAIWSFailoverExhausted(args ...any) {
 	if message := service.OpenAIModelUnsupportedClientMessage(failoverErr); message != "" {
 		// 所有候选账号都不支持该模型：先下发上游诊断，再关闭，避免客户端只看到笼统的代理失败。
 		service.MarkOpsStreamFailure(c, "upstream_error", "invalid_request_error", message, http.StatusBadRequest)
-		writeOpenAIWSModelUnsupportedError(conn, message)
+		writeOpenAIWSInvalidRequestError(conn, "model_not_found", message)
 		closeOpenAIClientWS(conn, coderws.StatusPolicyViolation, "requested model is not supported")
+		return
+	}
+	if message := service.OpenAIImageInputUnsupportedClientMessage(failoverErr); message != "" {
+		service.MarkOpsStreamFailure(c, "upstream_error", "invalid_request_error", message, http.StatusBadRequest)
+		writeOpenAIWSInvalidRequestError(conn, "image_input_unsupported", message)
+		closeOpenAIClientWS(conn, coderws.StatusPolicyViolation, "image input is not supported")
 		return
 	}
 	switch failoverErr.StatusCode {
@@ -4086,7 +4101,7 @@ func closeOpenAIWSFailoverExhausted(args ...any) {
 
 }
 
-func writeOpenAIWSModelUnsupportedError(conn *coderws.Conn, message string) {
+func writeOpenAIWSInvalidRequestError(conn *coderws.Conn, code, message string) {
 	if conn == nil {
 		return
 	}
@@ -4095,7 +4110,7 @@ func writeOpenAIWSModelUnsupportedError(conn *coderws.Conn, message string) {
 		"status": http.StatusBadRequest,
 		"error": gin.H{
 			"type":    "invalid_request_error",
-			"code":    "model_not_found",
+			"code":    code,
 			"message": message,
 		},
 	})

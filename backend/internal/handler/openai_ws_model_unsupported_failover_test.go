@@ -24,18 +24,23 @@ func TestOpenAIResponsesWebSocket_ModelUnsupportedFailover(t *testing.T) {
 	const unsupported = `{"type":"error","status":400,"error":{"type":"invalid_request_error","message":"The 'gpt-5.1' model is not supported"}}`
 	const completed = `{"type":"response.completed","response":{"id":"resp_ok","model":"gpt-5.1","usage":{"input_tokens":1,"output_tokens":1}}}`
 
+	const imageUnsupported = `{"type":"error","status":400,"error":{"type":"invalid_request_error","message":"Image input is not supported yet"}}`
+
 	for _, tc := range []struct {
 		name   string
+		first  string
 		second string
 	}{
-		{name: "switches to healthy account", second: completed},
-		{name: "exhausted keeps upstream diagnostic", second: unsupported},
+		{name: "switches to healthy account", first: unsupported, second: completed},
+		{name: "exhausted keeps upstream diagnostic", first: unsupported, second: unsupported},
+		{name: "image input switches to healthy account", first: imageUnsupported, second: completed},
+		{name: "image input exhausted keeps upstream diagnostic", first: imageUnsupported, second: imageUnsupported},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			gin.SetMode(gin.TestMode)
 			var hits [2]atomic.Int32
 			accounts := make([]service.Account, 0, 2)
-			for i, event := range []string{unsupported, tc.second} {
+			for i, event := range []string{tc.first, tc.second} {
 				upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					conn, err := coderws.Accept(w, r, nil)
 					if err != nil {
@@ -124,7 +129,7 @@ func TestOpenAIResponsesWebSocket_ModelUnsupportedFailover(t *testing.T) {
 			}
 			require.Equal(t, "error", gjson.GetBytes(event, "type").String())
 			require.Equal(t, int64(http.StatusBadRequest), gjson.GetBytes(event, "status").Int())
-			require.Contains(t, gjson.GetBytes(event, "error.message").String(), "model is not supported")
+			require.Equal(t, gjson.Get(tc.second, "error.message").String(), gjson.GetBytes(event, "error.message").String())
 			_, _, err = client.Read(ctx)
 			require.Equal(t, coderws.StatusPolicyViolation, coderws.CloseStatus(err))
 		})

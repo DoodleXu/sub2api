@@ -118,6 +118,10 @@ func (s *OpenAIGatewayService) handleOpenAIAccountUpstreamError(ctx context.Cont
 		}
 		return false
 	}
+	// 缺少图片输入能力不代表账号不健康：只换号，不冷却，纯文本请求仍可继续使用该账号。
+	if isOpenAIImageInputUnsupportedError(statusCode, responseBody) {
+		return false
+	}
 	stateCtx, cancel := openAIAccountStateContext(ctx)
 	defer cancel()
 	if account != nil && account.Platform == PlatformOpenAI && isOpenAIHTTPUpstreamAccessStateError(statusCode, "", responseBody) {
