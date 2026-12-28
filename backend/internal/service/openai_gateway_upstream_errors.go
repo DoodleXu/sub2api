@@ -313,6 +313,9 @@ func (s *OpenAIGatewayService) shouldFailoverOpenAIUpstreamResponse(account *Acc
 	if isOpenAIRequestBodyTooLargeError(statusCode, upstreamMsg, upstreamBody) {
 		return true
 	}
+	if isOpenAIImageInputUnsupportedError(statusCode, upstreamBody) {
+		return true
+	}
 	if s != nil && s.accountRepo != nil && account != nil && account.IsOpenAICompatible() && statusCode == http.StatusBadRequest &&
 		isOpenAICompatibleModelNotFound400(upstreamBody) {
 		return true
@@ -380,6 +383,15 @@ func newOpenAIUpstreamFailoverError(statusCode int, responseHeaders http.Header,
 		failoverErr.NextAccountAction = NextAccountRetry
 		failoverErr.ClientStatusCode = http.StatusRequestEntityTooLarge
 		failoverErr.ClientMessage = OpenAIRequestBodyTooLargeClientMessage
+	}
+	if isOpenAIImageInputUnsupportedError(statusCode, responseBody) {
+		// 同账号重试必然再次失败，池模式也直接换号。
+		failoverErr.RetryableOnSameAccount = false
+		failoverErr.RequestScopedTransient = false
+		failoverErr.Scope = GatewayFailureScopeAccount
+		failoverErr.Reason = OpenAIImageInputUnsupportedReason
+		failoverErr.NextAccountAction = NextAccountRetry
+		return failoverErr
 	}
 	if isOpenAIHTTPUpstreamAccessStateError(statusCode, upstreamMsg, responseBody) {
 		failoverErr.RetryableOnSameAccount = false

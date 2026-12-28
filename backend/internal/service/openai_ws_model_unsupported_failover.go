@@ -15,7 +15,7 @@ const OpenAIWSModelUnsupportedReconnectReason = "model unavailable on current up
 
 const openAIWSRateLimitReconnectReason = "upstream rate limit exceeded; please reconnect"
 
-// newOpenAIWSModelUnsupportedFailoverError 识别上游 WebSocket 事件中的“账号不支持该模型”，
+// newOpenAIWSModelUnsupportedFailoverError 识别上游 WebSocket 事件中的“账号不支持该模型”或“不支持图片输入”，
 // 与 HTTP 400 共用判定、冷却和换号语义。返回 nil 表示不属于此类错误。
 //
 // 只能在尚未向客户端写出当前 turn 的内容时调用。allowGeneric 为 false 时只接受 ChatGPT
@@ -66,7 +66,9 @@ func (s *OpenAIGatewayService) newOpenAIWSModelUnsupportedFailoverError(
 
 	planGated := isOpenAIOAuthAccount(account) && isOpenAICodexPlanGatedModelError(http.StatusBadRequest, body)
 	generic := allowGeneric && account.IsOpenAICompatible() && isOpenAICompatibleModelNotFound400(body)
-	if !planGated && !generic {
+	// 不支持图片输入不会冷却账号，重连可能再次选中它，因此同样只在允许换号的首轮处理。
+	imageUnsupported := allowGeneric && isOpenAIImageInputUnsupportedError(http.StatusBadRequest, body)
+	if !planGated && !generic && !imageUnsupported {
 		return nil
 	}
 	// 握手响应头不属于本次语义错误，不参与账号状态判定。
