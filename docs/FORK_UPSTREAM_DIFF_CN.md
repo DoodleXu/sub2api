@@ -1,5 +1,14 @@
 # Fork 与上游功能差异维护台账
 
+## 2026-12-28 发版 v0.2.48
+
+- annotated tag `v0.2.48` 指向已推送默认分支的 `8a619433c307a2ed8f085a8baa9734167546dcc0`（`chore: 准备发布 v0.2.48`），在 v0.2.47 之上包含下方图片输入换号修复（`95e7629ed`，#7）与 v0.2.47 发布记录；版本源为 `0.2.48`。
+- 精确发布提交的 [CI](https://github.com/DoodleXu/sub2api/actions/runs/52281777895)、[Security Scan](https://github.com/DoodleXu/sub2api/actions/runs/52281777879) 和 [Release](https://github.com/DoodleXu/sub2api/actions/runs/52284285487) 全部成功；推送 tag 前用 `tools/verify_release_candidate.sh` 与 `tools/verify_release_tag.sh` 核验。
+- [GitHub Release](https://github.com/DoodleXu/sub2api/releases/tag/v0.2.48) 于北京时间 2026-12-28 19:25:57 正式发布，非草稿、非预发布，且为仓库 latest，在线更新可直接获取。附件为 `checksums.txt` 和 `sub2api_0.2.48_linux_amd64.tar.gz`；安装包 SHA-256 与校验文件、GitHub asset digest 一致：`8b01155db3c843ee70f99d8d8efd30d8a6b4cf0f6944a5c70e08873bf7e24e21`。
+- GHCR `ghcr.io/doodlexu/sub2api` 的 `:0.2.48`、`:0.2.48-amd64`、`:latest` 均为 `sha256:bbf946c8cfca3de61ba27a1266a3656bd1bf32e5afad1e26d28d5fc26955a771`；镜像为 Linux/amd64，version/revision 标签匹配发布版本与提交。
+- 下载包内二进制为 Go 1.27.5 构建的 Linux/amd64 静态 ELF，嵌入正确的 vcs.revision（`vcs.modified=false`）；SHA-256：`80da77ac436b6d03b3158b24c23dca65e04b794cc9012bcb301561a7b85342e9`。本轮未在隔离环境运行镜像或二进制 `-version`。
+- 本版相对 v0.2.47 无数据库迁移、无新增配置项。图片输入换号尚未用真实账号验证。本轮未更新生产服务器。
+
 ## 2026-12-28 图片输入不支持时自动换号
 
 - 现象：同组混有不支持图片的第三方中转账号时，上游返回 400 `Image input is not supported yet`，网关直接下发给客户端，不尝试同组其他账号。
@@ -8,7 +17,7 @@
 - 只换号，不冷却或停用账号、不计入调度失败，也不在同账号重试（包括池模式）；账号自定义的临时停调规则对该错误不生效，纯文本请求仍可使用该账号。
 - 最后一个尝试的账号仍不支持图片时，返回上游原始 400 信息；Messages 与已开始的 SSE 流同样保留该信息，WebSocket 先收到 `error` 事件再以 1008 关闭。
 - 未覆盖：Grok 平台、WebSocket 透传模式与后续 turn，以及 HTTP 200 流内 `response.failed` 形式的同类错误。
-- 同步上游时须保留换号判定、透传判定、账号副作用豁免、调度失败豁免和耗尽响应的接入点。无数据库迁移、无新增配置项。尚未用真实账号验证，尚未发布。
+- 同步上游时须保留换号判定、透传判定、账号副作用豁免、调度失败豁免和耗尽响应的接入点。无数据库迁移、无新增配置项。尚未用真实账号验证，已随 v0.2.48 发布。
 
 ## 2026-12-27 发版 v0.2.47
 
